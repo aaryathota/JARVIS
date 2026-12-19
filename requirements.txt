@@ -1,45 +1,46 @@
-# JARVIS Voice Assistant - Python Dependencies
+# JARVIS Voice Assistant - Python Dependencies (Python 3.11)
 # Install with: pip install -r requirements.txt
+# Minimum versions match what JARVIS is tested with; every package listed here is imported somewhere.
 
-# Core Voice & Speech
-SpeechRecognition==3.10.0
-pyttsx3==2.90
-sounddevice==0.4.5
-scipy==1.11.0
+# Core voice & speech
+SpeechRecognition>=3.10.0
+pyttsx3>=2.90
+sounddevice>=0.4.5
+scipy>=1.11.0
+keyboard>=0.13.5
+win10toast>=0.9; sys_platform == "win32"
 
 # Web & APIs
-requests==2.31.0
-flask==2.3.3
-flask-cors==4.0.0
+requests>=2.31.0
+flask>=3.0
+beautifulsoup4>=4.12
 
-# AI & LLM
-groq==0.4.2
+# AI / LLM (Groq: chat, intent routing, captions, Whisper transcription)
+groq>=1.0.0
 
-# Media & Video
-moviepy==1.0.3
-yt-dlp==2026.10.26
-Pillow==10.0.0
-pydub==0.25.1
-# Optional local transcription and media analysis (large native dependencies)
-faster-whisper==1.2.1
-librosa==0.11.0
-opencv-python==4.13.0.92
-mediapipe==0.10.33
+# Media & video (also needs a modern ffmpeg: winget install Gyan.FFmpeg)
+yt-dlp>=2026.8.19
+moviepy==1.0.3            # 2.x removed moviepy.editor, which media modules still use
+imageio-ffmpeg>=0.5
+Pillow>=10.0.0
+opencv-python>=4.9
+numpy>=1.26
+faster-whisper>=1.2.1     # local caption fallback when Groq is unavailable
 
-# Social Media & Automation
-instagrapi==3.2.10
-spotipy==2.26.0
-google-auth-oauthlib==1.1.0
-google-auth-httplib2==0.2.0
-google-api-python-client==2.100.0
+# Social media & Google
+spotipy>=2.26.0
+google-auth-oauthlib>=1.1.0
+google-auth-httplib2>=0.2.0
+google-api-python-client>=2.100.0
 
-# System & Utilities
-psutil==5.9.6
-python-dotenv==1.0.0
-pytz==2023.3
+# Assistant features
+yfinance>=0.2.40
+dateparser>=1.2
+python-dateutil>=2.8
+pyautogui>=0.9.54
+psutil>=5.9.6
+python-dotenv>=1.0.0
+pytz>=2023.3
 
-# Machine Learning (Optional)
-scikit-learn==1.3.1
-numpy==1.24.3
-pandas==2.0.3
-
+# Tests
+pytest>=8.0

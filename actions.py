@@ -12,9 +12,19 @@ import requests
 import spotipy
 from spotipy.oauth2 import SpotifyOAuth
 
-import pyautogui
-import cv2
-import numpy as np
+# Optional desktop-automation libraries: a missing one must not stop JARVIS from starting
+# (main.py does `from actions import *`, so an ImportError here used to crash everything).
+try:
+    import pyautogui
+except Exception as _e:
+    pyautogui = None
+    print(f"[WARNING] pyautogui unavailable ({_e}); mouse/keyboard control disabled")
+try:
+    import cv2
+    import numpy as np
+except Exception as _e:
+    cv2 = np = None
+    print(f"[WARNING] opencv unavailable ({_e}); on-screen image search disabled")
 
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
@@ -474,7 +484,10 @@ def create_youtube_shorts(video_url, num_clips=2, privacy_status="public", video
 # -----------------------
 # 📈 STOCK CHECK (ADDED)
 # -----------------------
-import yfinance as yf
+try:
+    import yfinance as yf
+except Exception:
+    yf = None
 
 def get_stock_price(symbol):
     import requests
@@ -502,9 +515,6 @@ def get_stock_price(symbol):
 # -----------------------
 # 🎵 MUSIC (ADDED)
 # -----------------------
-def play_music(query):
-    url = f"https://www.youtube.com/results?search_query={query}"
-    webbrowser.open(url)
 
 
 # -----------------------
@@ -516,19 +526,6 @@ def search_product(item):
     # -----------------------
 # 🌐 SMART SEARCH (NEWS + WEB)
 # -----------------------
-def open_search_results(query):
-    import webbrowser
-
-    q = query.replace(" ", "+")
-
-    # Google search
-    webbrowser.open(f"https://www.google.com/search?q={q}")
-
-    # News tab
-    webbrowser.open(f"https://www.google.com/search?q={q}&tbm=nws")
-
-    # Optional: YouTube
-    webbrowser.open(f"https://www.youtube.com/results?search_query={q}")
 
     # -----------------------
 # 🌐 SMART SEARCH
