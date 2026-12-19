@@ -5,7 +5,8 @@
     "niche": "entertainment",
     "clipping_permitted": true,
     "credit_text": "Clip from MrBeast",
-    "handle": ""
+    "handle": "",
+    "suggested": false
   },
   {
     "channel_id": "UC-lHJZR3Gqxm24_Vd_AJ5Yw",
@@ -13,7 +14,8 @@
     "niche": "entertainment",
     "clipping_permitted": true,
     "credit_text": "Clip from PewDiePie",
-    "handle": ""
+    "handle": "",
+    "suggested": false
   },
   {
     "channel_id": "UC7_YxT-KID8kRbqZo7MyscQ",
@@ -21,7 +23,8 @@
     "niche": "gaming",
     "clipping_permitted": true,
     "credit_text": "Clip from Markiplier",
-    "handle": ""
+    "handle": "",
+    "suggested": false
   },
   {
     "channel_id": "UCYzPXprvl5Y-Sf0g4vX-m6g",
@@ -29,7 +32,8 @@
     "niche": "gaming",
     "clipping_permitted": true,
     "credit_text": "Clip from Jacksepticeye",
-    "handle": ""
+    "handle": "",
+    "suggested": false
   },
   {
     "channel_id": "",
@@ -37,7 +41,8 @@
     "niche": "entertainment",
     "clipping_permitted": true,
     "credit_text": "Clip from Kai Cenat",
-    "handle": ""
+    "handle": "",
+    "suggested": false
   },
   {
     "channel_id": "",
@@ -45,7 +50,8 @@
     "niche": "entertainment",
     "clipping_permitted": true,
     "credit_text": "Clip from Fanum",
-    "handle": ""
+    "handle": "",
+    "suggested": false
   },
   {
     "channel_id": "",
@@ -53,7 +59,8 @@
     "niche": "entertainment",
     "clipping_permitted": true,
     "credit_text": "Clip from Neon",
-    "handle": ""
+    "handle": "",
+    "suggested": false
   },
   {
     "channel_id": "",
@@ -61,7 +68,8 @@
     "niche": "entertainment",
     "clipping_permitted": true,
     "credit_text": "Clip from IShowSpeed",
-    "handle": ""
+    "handle": "",
+    "suggested": false
   },
   {
     "channel_id": "UCDogdKl7t7NHzQ95aEwkdMw",
@@ -69,7 +77,8 @@
     "niche": "entertainment",
     "clipping_permitted": true,
     "credit_text": "Clip from Sidemen",
-    "handle": ""
+    "handle": "",
+    "suggested": false
   },
   {
     "channel_id": "",
@@ -77,7 +86,8 @@
     "niche": "entertainment",
     "clipping_permitted": true,
     "credit_text": "Clip from KSI",
-    "handle": ""
+    "handle": "",
+    "suggested": false
   },
   {
     "channel_id": "UClK4S3kGZN8YTiWA1MRaH0g",
@@ -85,7 +95,8 @@
     "niche": "entertainment",
     "clipping_permitted": true,
     "credit_text": "Clip from JasonTheWeen",
-    "handle": ""
+    "handle": "",
+    "suggested": false
   },
   {
     "channel_id": "UC1z3h9m39bR8dDQqeeqzaaw",
@@ -93,6 +104,367 @@
     "niche": "entertainment",
     "clipping_permitted": true,
     "credit_text": "Clip from JasonTheWeen",
-    "handle": ""
+    "handle": "",
+    "suggested": false
+  },
+  {
+    "channel_id": "UCU_FozE_MPC8w4YncyShmJQ",
+    "name": "GMJ - Global Music Junction - Bhojpuri",
+    "niche": "music",
+    "clipping_permitted": false,
+    "credit_text": "Clip from GMJ - Global Music Junction - Bhojpuri",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UCQAGGxDiY8mCBvorddZFymQ",
+    "name": "PVR",
+    "niche": "entertainment",
+    "clipping_permitted": false,
+    "credit_text": "Clip from PVR",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UCDFCpzs71ziH52_FcL2eTNA",
+    "name": "PAJI IS LIVE",
+    "niche": "gaming",
+    "clipping_permitted": false,
+    "credit_text": "Clip from PAJI IS LIVE",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UC7vfrpOhHGgXG1hD2vwnf0A",
+    "name": "PaRa Music Bhojpuri Dhoom",
+    "niche": "music",
+    "clipping_permitted": false,
+    "credit_text": "Clip from PaRa Music Bhojpuri Dhoom",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UCjJKg01HAP01xCLVhDmnLhw",
+    "name": "Red Chillies Entertainment",
+    "niche": "entertainment",
+    "clipping_permitted": false,
+    "credit_text": "Clip from Red Chillies Entertainment",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UCMqSpZBS-6KwDw7BHvOhnOA",
+    "name": "PLAYG",
+    "niche": "gaming",
+    "clipping_permitted": false,
+    "credit_text": "Clip from PLAYG",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UCgpjew9IZWOHsFQc-mEhOpA",
+    "name": "Proprty Music",
+    "niche": "music",
+    "clipping_permitted": false,
+    "credit_text": "Clip from Proprty Music",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UCpJmCkjsJbqIBdvTRx2zt-w",
+    "name": "Sony Music Malayalam",
+    "niche": "music",
+    "clipping_permitted": false,
+    "credit_text": "Clip from Sony Music Malayalam",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UCMlDtBz3estzlXwJdCfddIw",
+    "name": "FX creator ",
+    "niche": "entertainment",
+    "clipping_permitted": false,
+    "credit_text": "Clip from FX creator ",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UCye6Oz0mg46S362LwARGVcA",
+    "name": "Universal Music India",
+    "niche": "music",
+    "clipping_permitted": false,
+    "credit_text": "Clip from Universal Music India",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UC6lsO963dMizsl_EC5qAfJQ",
+    "name": "Vriddhi Cinemas",
+    "niche": "entertainment",
+    "clipping_permitted": false,
+    "credit_text": "Clip from Vriddhi Cinemas",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UCa5bEOuQIbztuPnIsKbOYXQ",
+    "name": "Rai Star",
+    "niche": "gaming",
+    "clipping_permitted": false,
+    "credit_text": "Clip from Rai Star",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UCn4rEMqKtwBQ6-oEwbd4PcA",
+    "name": "Sony Music South",
+    "niche": "music",
+    "clipping_permitted": false,
+    "credit_text": "Clip from Sony Music South",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UCLbdVvreihwZRL6kwuEUYsA",
+    "name": "Think Music India",
+    "niche": "music",
+    "clipping_permitted": false,
+    "credit_text": "Clip from Think Music India",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UCxwvQqPsnA-iUmvFnmR1h4A",
+    "name": "HWC Gamerz",
+    "niche": "gaming",
+    "clipping_permitted": false,
+    "credit_text": "Clip from HWC Gamerz",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UC3XBkDeCVXCoCofFgfUZXGw",
+    "name": "Karan Aujla",
+    "niche": "music",
+    "clipping_permitted": false,
+    "credit_text": "Clip from Karan Aujla",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UCzee67JnEcuvjErRyWP3GpQ",
+    "name": "Saregama Tamil",
+    "niche": "entertainment",
+    "clipping_permitted": false,
+    "credit_text": "Clip from Saregama Tamil",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UCx3u1O4-ZpWO5vUooXYt18w",
+    "name": "BOSS GAMING",
+    "niche": "gaming",
+    "clipping_permitted": false,
+    "credit_text": "Clip from BOSS GAMING",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UCylHlq6e9goJZlU1VF259uA",
+    "name": "Vision Bhakti Marathi",
+    "niche": "music",
+    "clipping_permitted": false,
+    "credit_text": "Clip from Vision Bhakti Marathi",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UCExbnOFWJkh-6169EyIvYnA",
+    "name": "Mana Telugu Cult",
+    "niche": "entertainment",
+    "clipping_permitted": false,
+    "credit_text": "Clip from Mana Telugu Cult",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UCVZapV0958xAUsCctF_ED4w",
+    "name": "Shan Prasher",
+    "niche": "entertainment",
+    "clipping_permitted": false,
+    "credit_text": "Clip from Shan Prasher",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UCX8pnu3DYUnx8qy8V_c6oHg",
+    "name": "Techno Gamerz",
+    "niche": "gaming",
+    "clipping_permitted": false,
+    "credit_text": "Clip from Techno Gamerz",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UCmVIR9Z50yfzzN4ncsPloBg",
+    "name": "Mangalam Music",
+    "niche": "music",
+    "clipping_permitted": false,
+    "credit_text": "Clip from Mangalam Music",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UC-JpxMpsqOhD3YuNCApluOg",
+    "name": "Max Zone",
+    "niche": "gaming",
+    "clipping_permitted": false,
+    "credit_text": "Clip from Max Zone",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UCC2sLxoUETQgpz8d5R8sWoQ",
+    "name": "Sanjay Sultanpuriya ",
+    "niche": "music",
+    "clipping_permitted": false,
+    "credit_text": "Clip from Sanjay Sultanpuriya ",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UCIihexFQucy1Sm7V7yvL_mA",
+    "name": "YOGI BOLTA HAI",
+    "niche": "entertainment",
+    "clipping_permitted": false,
+    "credit_text": "Clip from YOGI BOLTA HAI",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UCmrPYpJBYczL_BQiU0gKJPg",
+    "name": "Mini Ita",
+    "niche": "entertainment",
+    "clipping_permitted": false,
+    "credit_text": "Clip from Mini Ita",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UC783dnzJqf2ghHp_pFLYbGA",
+    "name": "DM - Desi Melodies",
+    "niche": "music",
+    "clipping_permitted": false,
+    "credit_text": "Clip from DM - Desi Melodies",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UC4zWG9LccdWGUlF77LZ8toA",
+    "name": "Prime Video India",
+    "niche": "entertainment",
+    "clipping_permitted": false,
+    "credit_text": "Clip from Prime Video India",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UC6hZ4buNA2Cvw9Pf5ta-27w",
+    "name": "D A B B U \ud83d\udc3c",
+    "niche": "gaming",
+    "clipping_permitted": false,
+    "credit_text": "Clip from D A B B U \ud83d\udc3c",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UC2q9sVAASFD0FPAhQEb9P-w",
+    "name": "RaushanRohiVEVO",
+    "niche": "music",
+    "clipping_permitted": false,
+    "credit_text": "Clip from RaushanRohiVEVO",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UCeiAKuJGZrIjYvaq0nMwbJg",
+    "name": "Filmi Indian",
+    "niche": "entertainment",
+    "clipping_permitted": false,
+    "credit_text": "Clip from Filmi Indian",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UCQxnqcOqGu_RO9YMhzt0Uaw",
+    "name": "SANGU IS LIVE",
+    "niche": "gaming",
+    "clipping_permitted": false,
+    "credit_text": "Clip from SANGU IS LIVE",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UCD0Hu-1xvkZ9ixaP8eUmbdQ",
+    "name": "Shree Brar",
+    "niche": "music",
+    "clipping_permitted": false,
+    "credit_text": "Clip from Shree Brar",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UCNhaliLwhGH9wX3pe9bFTbA",
+    "name": "LifeofShazzam",
+    "niche": "entertainment",
+    "clipping_permitted": false,
+    "credit_text": "Clip from LifeofShazzam",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UCgjg08rZ4ONRHVHOMW0ocQA",
+    "name": "BOBIislive",
+    "niche": "gaming",
+    "clipping_permitted": false,
+    "credit_text": "Clip from BOBIislive",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UCpN-WGQgGsOrXm7nHXDdTDA",
+    "name": "T-Series Hamaar Bhojpuri",
+    "niche": "music",
+    "clipping_permitted": false,
+    "credit_text": "Clip from T-Series Hamaar Bhojpuri",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UCZSNzBgFub_WWil6TOTYwAg",
+    "name": "Netflix India",
+    "niche": "entertainment",
+    "clipping_permitted": false,
+    "credit_text": "Clip from Netflix India",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UCUgA8t4DaUt50fvL79oF5wA",
+    "name": "Shivang Mini",
+    "niche": "gaming",
+    "clipping_permitted": false,
+    "credit_text": "Clip from Shivang Mini",
+    "handle": "",
+    "suggested": true
+  },
+  {
+    "channel_id": "UCFmGeSmJBB2xhXFUUEBz6yQ",
+    "name": "Yogesh Jangra",
+    "niche": "music",
+    "clipping_permitted": false,
+    "credit_text": "Clip from Yogesh Jangra",
+    "handle": "",
+    "suggested": true
   }
 ]

@@ -127,8 +127,20 @@ def download_segment(video_url, video_id, index, start, end):
         "no_warnings": True,
         **_ffmpeg_opts(),                  # always the modern ffmpeg, not whatever is first on PATH
     }
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        ydl.download([video_url])
+    # YouTube's media servers occasionally drop the connection mid-cut (ffmpeg then exits with a
+    # garbage code); the same request normally works on a retry.
+    for attempt in range(1, 4):
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                ydl.download([video_url])
+            break
+        except Exception as error:
+            for leftover in glob.glob(glob.escape(prefix) + "*"):
+                _remove(leftover)
+            if attempt == 3:
+                raise
+            print(f"[CLIPS] Segment download failed (attempt {attempt}/3): {str(error)[:100]} - retrying")
+            time.sleep(5 * attempt)
 
     # yt-dlp may add a section suffix to the name, so look for the finished mp4
     files = [f for f in glob.glob(glob.escape(prefix) + "*.mp4") if not re.search(r"\.f\d+\.", f)]
@@ -338,7 +350,8 @@ def create_and_upload_clips_from_video(video_url, num_clips=2, clip_duration=30,
                 else:
                     uploaded_clips.append(clip_path)
                     detail = "Dry run: saved locally"
-                db.set_clip_status(clip_id, "saved")
+                # dry runs must not use up the source for tomorrow's real run
+                db.set_clip_status(clip_id, "saved" if instagram_only else "dryrun")
                 job_status.clip(status_number, status="saved", detail=detail)
                 continue
 

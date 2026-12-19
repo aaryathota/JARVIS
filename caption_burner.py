@@ -241,8 +241,10 @@ def build_ass(words, cfg, width=1080, height=1920, hook_text="", hook_seconds=2.
     events = []
     if hook_text:
         hook = _escape(hook_text.upper() if cfg["uppercase"] else hook_text)
+        # \q0 = smart line wrapping (captions use WrapStyle 2, which never wraps); long hooks shrink
+        hook_size = int(size * (0.85 if len(hook) <= 18 else 0.7 if len(hook) <= 32 else 0.58))
         events.append(f"Dialogue: 1,{_ass_time(0)},{_ass_time(hook_seconds)},Hook,,0,0,0,,"
-                      f"{{\\fad(150,250)}}{hook}")
+                      f"{{\\q0\\fs{hook_size}\\fad(150,250)}}{hook}")
     for group in _group(words, max(1, int(cfg["words_per_line"]))):
         for idx, w in enumerate(group):
             start = w["start"]
