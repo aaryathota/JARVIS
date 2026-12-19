@@ -218,7 +218,7 @@ def _group(words, per_line):
     return groups
 
 
-def build_ass(words, cfg, width=1080, height=1920):
+def build_ass(words, cfg, width=1080, height=1920, hook_text="", hook_seconds=2.5):
     text_c = _ass_color(cfg["text_color"])
     hi_c = _ass_color(cfg["highlight"])
     size = int(cfg["font_size"])
@@ -232,10 +232,17 @@ def build_ass(words, cfg, width=1080, height=1920):
         "BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, "
         "BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
         f"Style: Default,{cfg['font']},{size},{text_c},{text_c},&H00000000&,&H64000000&,"
-        f"-1,0,0,0,100,100,0,0,1,{outline},2,2,60,60,{margin_v},1\n\n"
+        f"-1,0,0,0,100,100,0,0,1,{outline},2,2,60,60,{margin_v},1\n"
+        # Hook card: big boxed title at the top for the first seconds (the retention hook)
+        f"Style: Hook,{cfg['font']},{max(48, int(size * 0.85))},{text_c},{text_c},&H00000000&,&H00000000&,"
+        f"-1,0,0,0,100,100,0,0,3,{max(14, outline * 3)},0,8,70,70,{int(height * 0.12)},1\n\n"
         "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     )
     events = []
+    if hook_text:
+        hook = _escape(hook_text.upper() if cfg["uppercase"] else hook_text)
+        events.append(f"Dialogue: 1,{_ass_time(0)},{_ass_time(hook_seconds)},Hook,,0,0,0,,"
+                      f"{{\\fad(150,250)}}{hook}")
     for group in _group(words, max(1, int(cfg["words_per_line"]))):
         for idx, w in enumerate(group):
             start = w["start"]
@@ -302,6 +309,29 @@ def burn_ass(video_path, ass_text, out_path):
 # --------------------------------------------------------------------------
 # Public API
 # --------------------------------------------------------------------------
+def make_ass(media_path, out_dir, width=1080, height=1920, hook_text=""):
+    """Transcribe `media_path` and write captions.ass (+ hook card) into out_dir, for burning
+    in during the main render (one encode instead of two). Returns the .ass path or None.
+    Never raises."""
+    try:
+        cfg = _cfg()
+        words = transcribe_words(media_path, cfg["language"]) if cfg["enabled"] else []
+        if not words and not hook_text:
+            return None
+        if width > height:  # horizontal video: smaller text near the bottom, more words per line
+            cfg = dict(cfg, font_size=round(height * 0.058), margin_bottom=round(height * 0.07),
+                       outline=max(3, round(height * 0.005)), words_per_line=max(int(cfg["words_per_line"]), 5))
+        os.makedirs(out_dir, exist_ok=True)
+        path = os.path.join(out_dir, "captions.ass")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(build_ass(words, cfg, width, height, hook_text=hook_text))
+        say(f"[CAPTION BURN] Prepared {len(words)} caption words" + (" + hook card" if hook_text else ""))
+        return path
+    except Exception as e:
+        say(f"[CAPTION BURN] Could not prepare captions: {type(e).__name__}: {e}")
+        return None
+
+
 def add_captions(clip_path):
     """Return the path of the captioned clip (same path, replaced in place).
     On any failure, returns clip_path unchanged."""

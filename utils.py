@@ -17,6 +17,11 @@ def speak(text):
     
     print(f"\n[SPEAK OUT LOUD] {text[:100]}...")
     sys.stdout.flush()
+
+    # Scheduled/daily runs set JARVIS_SILENT=1: log only, never talk out loud
+    import os
+    if os.getenv("JARVIS_SILENT", "").lower() in ("1", "true", "yes"):
+        return
     
     def speak_sync():
         """Run speech synchronously in a worker thread"""

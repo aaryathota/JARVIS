@@ -12,7 +12,7 @@ from googleapiclient.errors import HttpError
 from googleapiclient.http import MediaFileUpload
 import json
 import time
-from db import consume_quota
+from db import consume_quota, refund_quota
 from datetime import datetime, timedelta
 
 CORE_HASHTAGS = ["shorts", "youtubeshorts", "viral", "trending"]
@@ -22,13 +22,19 @@ UPLOAD_QUOTA_UNITS = 1600
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _TOKEN_FILE = os.path.join(_HERE, "token.json")
 
-# YouTube API scopes
-SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
+# YouTube API scopes. youtube.force-ssl is needed to post the discussion comment
+# (with only youtube.upload every comment failed with 403 and still used quota).
+UPLOAD_SCOPE = "https://www.googleapis.com/auth/youtube.upload"
+COMMENT_SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl"
+SCOPES = [UPLOAD_SCOPE, COMMENT_SCOPE]
+COMMENT_QUOTA_UNITS = 50
 
 class YouTubeUploader:
-    def __init__(self, client_secrets_file=os.path.join(_HERE, "youtube_credentials.json")):
-        """Initialize YouTube uploader with OAuth credentials"""
+    def __init__(self, client_secrets_file=os.path.join(_HERE, "youtube_credentials.json"), interactive=True):
+        """Initialize YouTube uploader with OAuth credentials.
+        interactive=False (daily/scheduled runs): never open a browser sign-in; just report it."""
         self.client_secrets_file = client_secrets_file
+        self.interactive = interactive
         self.credentials = None
         self.youtube = None
         self.setup_youtube_client()
@@ -36,10 +42,17 @@ class YouTubeUploader:
     def setup_youtube_client(self):
         """Authenticate and setup YouTube API client"""
         try:
-            # Load existing credentials if available
+            # Load existing credentials if available (keep whatever scopes the saved login has)
             if os.path.exists(_TOKEN_FILE):
-                self.credentials = Credentials.from_authorized_user_file(_TOKEN_FILE, SCOPES)
+                self.credentials = Credentials.from_authorized_user_file(_TOKEN_FILE)
                 say("[YOUTUBE] Loaded existing credentials")
+                granted = set(self.credentials.scopes or [])
+                if UPLOAD_SCOPE not in granted and COMMENT_SCOPE not in granted:
+                    say("[YOUTUBE] Saved login cannot upload - signing in again")
+                    self.credentials = None
+                elif COMMENT_SCOPE not in granted:
+                    say("[YOUTUBE] Saved login has no comment permission; comments are skipped. "
+                        "Delete token.json and sign in once to enable them.")
             else:
                 say("[YOUTUBE] No existing token, creating new flow...")
             
@@ -50,17 +63,18 @@ class YouTubeUploader:
                     say("[YOUTUBE] Credentials refreshed")
                 except Exception as refresh_error:
                     # Token revoked/expired (e.g. 7-day limit in Testing mode): sign in again automatically
-                    say(f"[YOUTUBE] Saved login no longer valid ({refresh_error}). Signing in again...")
+                    say(f"[YOUTUBE] Saved login no longer valid ({refresh_error}).")
                     self.credentials = None
-                    if os.path.exists(_TOKEN_FILE):
+                    if self.interactive and os.path.exists(_TOKEN_FILE):
                         os.remove(_TOKEN_FILE)
             
             # If no credentials, do OAuth flow
             if not self.credentials or not self.credentials.valid:
-                if self.credentials and self.credentials.expired:
-                    self.credentials.refresh(Request())
-                else:
-                    self.authenticate_user()
+                if not self.interactive:
+                    say("[YOUTUBE] Not signed in. Run JARVIS once by hand and say 'create shorts' "
+                        "(or run: python youtube_uploader.py) to sign in - scheduled runs can't open a browser.")
+                    return False
+                self.authenticate_user()
             
             # Save credentials for next time
             if self.credentials:
@@ -131,6 +145,7 @@ class YouTubeUploader:
             if not consume_quota(UPLOAD_QUOTA_UNITS, quota_limit):
                 say("[YOUTUBE] Daily API quota would be exceeded; upload deferred")
                 return None
+            charged = False   # set once YouTube has accepted the upload request
 
             upload_tags = []
             is_short = video_format != "video"  # proper videos don't get the Shorts/viral tags
@@ -186,6 +201,7 @@ class YouTubeUploader:
             while response is None:
                 try:
                     status, response = request.next_chunk()
+                    charged = True
                     retries = 0
                     if status:
                         progress = int(status.progress() * 100)
@@ -199,6 +215,8 @@ class YouTubeUploader:
                         time.sleep(delay)
                         continue
                     say(f"[YOUTUBE] Upload error ({status_code or 'unknown'}): {e}")
+                    if not charged:
+                        refund_quota(UPLOAD_QUOTA_UNITS)
                     return None
             
             video_id = response.get("id")
@@ -209,12 +227,13 @@ class YouTubeUploader:
             # Add to playlist if specified
             if playlist_id and video_id:
                 self.add_to_playlist(playlist_id, video_id)
-            if pinned_comment and video_id:
+            if pinned_comment and video_id and COMMENT_SCOPE in set(self.credentials.scopes or []):
                 self.post_pinned_comment(video_id, pinned_comment)
             
             return video_id
         
         except HttpError as e:
+            refund_quota(UPLOAD_QUOTA_UNITS)
             if getattr(e.resp, "status", 0) == 403:
                 say("[YOUTUBE] Public upload rejected with 403; check API project verification and channel permissions")
             say(f"[YOUTUBE UPLOAD ERROR] {e}")
@@ -222,11 +241,15 @@ class YouTubeUploader:
             return None
 
         except Exception as e:
+            refund_quota(UPLOAD_QUOTA_UNITS)
             say(f"[YOUTUBE ERROR] {str(e)}")
             return None
 
     def post_pinned_comment(self, video_id, text):
-        """Post a discussion prompt; pinning requires an additional API action."""
+        """Post a discussion-prompt comment. (The API cannot PIN comments - pin it in YouTube Studio.)"""
+        quota_limit = int(os.getenv("YOUTUBE_DAILY_QUOTA_LIMIT", "10000"))
+        if not consume_quota(COMMENT_QUOTA_UNITS, quota_limit):
+            return False
         try:
             request = self.youtube.commentThreads().insert(
                 part="snippet",
@@ -387,8 +410,9 @@ def setup_youtube_credentials_file(client_id, client_secret, redirect_uri="http:
 
 
 if __name__ == "__main__":
-    # Test YouTube uploader
-    say("Testing YouTube uploader...")
+    # Run this once by hand to sign in (scheduled daily runs cannot open a browser)
+    up = YouTubeUploader(interactive=True)
+    say("[YOUTUBE] Signed in and ready." if up.youtube else "[YOUTUBE] Sign-in failed.")
     
     # Re example
     # setup_youtube_credentials_file("your_client_id", "your_client_secret")

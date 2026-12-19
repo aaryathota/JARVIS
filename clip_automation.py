@@ -1,13 +1,22 @@
 """
 Clip Automation Module
-Cuts YouTube Shorts from a video WITHOUT downloading the whole video:
-only the time range of each clip is downloaded, cut, uploaded and deleted.
+Cuts YouTube Shorts (or proper videos) from a YouTube video WITHOUT downloading the whole video:
+only each clip's time range is downloaded, rendered (with captions + hook card burned in during
+the same encode), uploaded and deleted.
+
+Called by: actions.create_youtube_shorts, daily.run_daily_clips, dashboard_server (/api/shorts),
+           instagram_clips.create_instagram_clips_from_youtube
 """
 
 import glob
 import os
+import random
 import re
+import shutil
+import tempfile
 import time
+
+from paths import DOWNLOADS, ensure as ensure_dirs
 
 # Delete each clip from disk once it has been uploaded to YouTube
 DELETE_CLIPS_AFTER_UPLOAD = True
@@ -15,7 +24,7 @@ DELETE_CLIPS_AFTER_UPLOAD = True
 # Pick the most engaging moments instead of random ones
 SMART_CLIPPING = True
 
-# Highest source resolution to fetch for a clip (720 is smaller/faster)
+# Highest source resolution to fetch for a clip
 MAX_SOURCE_HEIGHT = 1080
 
 VIDEO_FORMAT = (
@@ -44,41 +53,38 @@ def delete_clip_after_upload(clip_path):
     return False
 
 
+def _ffmpeg_opts():
+    from ffmpeg_finder import find_ffmpeg
+    ff = find_ffmpeg()
+    return {"ffmpeg_location": ff} if ff else {}
+
+
 def fetch_source_info(video_url):
-    """Read the video's details (length, title, most-replayed data). No video download."""
+    """Read the video's details (length, title, most-replayed heatmap). No video download."""
     import yt_dlp
 
-    opts = {
-        "skip_download": True,
-        "noplaylist": True,
-        "quiet": True,
-        "no_warnings": True,
-    }
+    opts = {"skip_download": True, "noplaylist": True, "quiet": True, "no_warnings": True}
     with yt_dlp.YoutubeDL(opts) as ydl:
         return ydl.extract_info(video_url, download=False)
 
 
 def fetch_subtitles(video_url, video_id):
     """
-    Best-effort: save English subtitles to downloads/. NEVER raises - the
-    transcript only improves captions and clip picking, it is not required.
-    Returns True if a subtitle file was saved.
+    Best-effort: save English subtitles to downloads/. NEVER raises - the transcript only
+    improves clip picking and titles, it is not required. Returns True if a file was saved.
     """
     import yt_dlp
 
-    os.makedirs("downloads", exist_ok=True)
+    ensure_dirs(DOWNLOADS)
+    pattern = glob.escape(os.path.join(DOWNLOADS, f"source_{video_id}")) + "*.json3"
     for lang in ("en", "en-orig"):
         for attempt in (1, 2):
             opts = {
-                "skip_download": True,
-                "noplaylist": True,
-                "writeautomaticsub": True,
-                "writesubtitles": True,
-                "subtitleslangs": [lang],
-                "subtitlesformat": "json3",
-                "outtmpl": f"downloads/source_{video_id}.%(ext)s",
-                "quiet": True,
-                "no_warnings": True,
+                "skip_download": True, "noplaylist": True,
+                "writeautomaticsub": True, "writesubtitles": True,
+                "subtitleslangs": [lang], "subtitlesformat": "json3",
+                "outtmpl": os.path.join(DOWNLOADS, f"source_{video_id}.%(ext)s"),
+                "quiet": True, "no_warnings": True,
             }
             try:
                 with yt_dlp.YoutubeDL(opts) as ydl:
@@ -94,7 +100,7 @@ def fetch_subtitles(video_url, video_id):
                     return False
                 print(f"[CLIP AUTOMATION] Subtitles unavailable ({lang}): {msg[:120]}")
                 break
-            if glob.glob(glob.escape(f"downloads/source_{video_id}") + "*.json3"):
+            if glob.glob(pattern):
                 return True
             break
     return False
@@ -105,7 +111,8 @@ def download_segment(video_url, video_id, index, start, end):
     import yt_dlp
     from yt_dlp.utils import download_range_func
 
-    prefix = f"downloads/segment_{video_id}_{index}"
+    ensure_dirs(DOWNLOADS)
+    prefix = os.path.join(DOWNLOADS, f"segment_{video_id}_{index}")
     for leftover in glob.glob(glob.escape(prefix) + "*"):
         _remove(leftover)
 
@@ -113,46 +120,83 @@ def download_segment(video_url, video_id, index, start, end):
         "format": VIDEO_FORMAT,
         "merge_output_format": "mp4",
         "download_ranges": download_range_func(None, [(start, end)]),
-        "force_keyframes_at_cuts": True,
+        "force_keyframes_at_cuts": True,   # frame-accurate cut (start of clip = start of speech)
         "noplaylist": True,
         "outtmpl": prefix + ".%(ext)s",
         "quiet": True,
         "no_warnings": True,
+        **_ffmpeg_opts(),                  # always the modern ffmpeg, not whatever is first on PATH
     }
-    from ffmpeg_finder import find_ffmpeg
-    ff = find_ffmpeg()
-    if ff:
-        opts["ffmpeg_location"] = ff  # always use the modern ffmpeg, not whatever is first on PATH
     with yt_dlp.YoutubeDL(opts) as ydl:
         ydl.download([video_url])
 
     # yt-dlp may add a section suffix to the name, so look for the finished mp4
-    files = [
-        f for f in glob.glob(glob.escape(prefix) + "*.mp4")
-        if not re.search(r"\.f\d+\.", f)
-    ]
+    files = [f for f in glob.glob(glob.escape(prefix) + "*.mp4") if not re.search(r"\.f\d+\.", f)]
     return max(files, key=os.path.getmtime) if files else None
+
+
+def _random_moments(have, needed, duration, clip_len):
+    """Non-overlapping random fallback moments, skipping the first/last 5% (intros/outros)."""
+    lo, hi = duration * 0.05, max(duration * 0.95 - clip_len, duration * 0.05)
+    out = []
+    for _ in range(needed * 40):
+        if len(out) >= needed:
+            break
+        start = random.uniform(lo, hi) if hi > lo else 0.0
+        cand = {"start": start, "end": min(start + clip_len, duration), "score": 0,
+                "reason": "", "hook_text": ""}
+        if all(cand["start"] >= m["end"] + 3 or cand["end"] <= m["start"] - 3 for m in have + out):
+            out.append(cand)
+    return out
+
+
+def _render(segment, length, is_short, hook_text, captions=True):
+    """Render the final clip in ONE ffmpeg pass: reframe + captions + hook card."""
+    from video_clipper import create_video_clip, _settings
+    tmp = tempfile.mkdtemp(prefix="jarvis_render_")
+    try:
+        ass = None
+        if captions:
+            from caption_burner import make_ass, _probe_size
+            if is_short:
+                v = _settings().get("video", {})
+                w, h = int(v.get("width", 1080)), int(v.get("height", 1920))
+            else:
+                sw, sh = _probe_size(segment) or (1920, 1080)
+                w = min(1920, sw)
+                h = int(round(sh * w / sw / 2) * 2)
+            ass = make_ass(segment, tmp, w, h, hook_text=hook_text if is_short else "")
+        clip = create_video_clip(input_video=segment, start_time=0, duration=length,
+                                 vertical=is_short, ass_path=ass)
+        if not clip and ass:   # captions broke the encode (font/libass issue): render without them
+            print("[CLIPS] Render with captions failed - retrying without captions")
+            clip = create_video_clip(input_video=segment, start_time=0, duration=length, vertical=is_short)
+        return clip
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def create_and_upload_clips_from_video(video_url, num_clips=2, clip_duration=30,
                                        privacy_status="public", wait_between_uploads=60,
                                        upload=True, publish_times=None, niche="entertainment",
                                        manage_job_status=True, status_index=None, video_format=None,
-                                       instagram_only=False, video_minutes=None):
+                                       instagram_only=False, video_minutes=None, unattended=False,
+                                       source=None):
     """
-    Create clips from a YouTube video and upload them to YouTube Shorts.
+    Create clips from a YouTube video and upload them (YouTube Shorts by default).
     Only each clip's time range is downloaded (not the whole video).
 
-    Returns:
-        List of uploaded video IDs
+    unattended=True (daily runs): never open a browser login window.
+    source: optional discovery Candidate (kept for callers; credit comes from the video itself).
+
+    Returns: list of uploaded video IDs (or saved file paths when not uploading)
     """
+    import job_status
     try:
-        import random
-        from video_clipper import create_video_clip
         from caption_generator import generate_caption, get_clip_transcript
         from utils import speak
-        import job_status
         from video_format import resolve, spec as format_spec
+        import db
 
         fmt = resolve(video_format)          # "short" or "video"
         fspec = format_spec(fmt, video_minutes)
@@ -174,10 +218,8 @@ def create_and_upload_clips_from_video(video_url, num_clips=2, clip_duration=30,
             speak("Your ffmpeg is too old. Please install a newer one and try again.")
             return []
         print(f"[FFMPEG] Using: {ffmpeg_path}")
-        speak(f"Creating {num_clips} clips. I will only download the parts I need.")
 
         # Step 1: read video details (no video download)
-        print("[CLIP AUTOMATION] Reading video details (no full download)...")
         try:
             info = fetch_source_info(video_url)
         except Exception as e:
@@ -198,119 +240,106 @@ def create_and_upload_clips_from_video(video_url, num_clips=2, clip_duration=30,
             "channel": info.get("uploader") or info.get("channel") or "the original creator",
             "url": info.get("webpage_url", video_url),
         }
-        print("[CLIP AUTOMATION] Fetching transcript (optional)...")
+        db.ensure_source(video_id, source_info["url"], source_info["title"], source_info["channel"],
+                         video_duration)
         if not fetch_subtitles(video_url, video_id):
             print("[CLIP AUTOMATION] Continuing without a transcript")
-        # Subtitles (if any) were saved as downloads/source_<id>.en.json3
-        subtitle_anchor = f"downloads/source_{video_id}.mp4"
+        subtitle_anchor = os.path.join(DOWNLOADS, f"source_{video_id}.mp4")   # subs: source_<id>.en.json3
         print(f"[CLIP AUTOMATION] Video duration: {video_duration:.0f} seconds")
+        speak(f"Creating {num_clips} clips. I will only download the parts I need.")
 
-        # Step 2: sign in to YouTube
+        # Step 2: sign in to YouTube (never a browser pop-up during unattended runs)
         uploader = None
         if upload:
             try:
-                from youtube_uploader import YouTubeUploader  # only needed when actually uploading
-                uploader = YouTubeUploader()
+                from youtube_uploader import YouTubeUploader
+                uploader = YouTubeUploader(interactive=not unattended)
                 if not uploader.youtube:
-                    print("[CLIP AUTOMATION] Warning: YouTube uploader not initialized.")
+                    print("[CLIP AUTOMATION] YouTube uploader not signed in - clips will be saved locally.")
                     uploader = None
             except Exception as e:
-                print(f"[CLIP AUTOMATION] Warning: Could not initialize YouTube uploader: {e}")
+                print(f"[CLIP AUTOMATION] Could not initialize YouTube uploader: {e}")
                 uploader = None
 
-        # Step 3: choose the moments to clip
-        random_start_times = []
-        moment_notes = []
+        # Step 3: choose the moments (heatmap + transcript + AI), skip ranges clipped before
+        moments = []
         if SMART_CLIPPING and video_duration > clip_duration:
             try:
                 from clip_picker import pick_viral_moments
                 print("[SMART] Looking for the most viral moments...")
-                moments = pick_viral_moments(info, subtitle_anchor, video_duration, num_clips, clip_duration,
-                                             min_len=fspec["min_seconds"], max_len=fspec["max_seconds"],
-                                             kind=fspec["label"])
+                picked = pick_viral_moments(info, subtitle_anchor, video_duration, num_clips + 2,
+                                            clip_duration, min_len=fspec["min_seconds"],
+                                            max_len=fspec["max_seconds"], kind=fspec["label"])
+                moments = [m for m in picked if not db.clip_overlaps(video_id, m["start"], m["end"])][:num_clips]
                 for m in moments:
-                    random_start_times.append(m["start"])
-                    moment_notes.append(m["reason"])
-                    print(f"[SMART] Moment at {m['start']:.0f}s - score {m['score']}: {m['reason']}")
+                    print(f"[SMART] {m['start']:.0f}-{m['end']:.0f}s score {m['score']}: {m['reason']}")
             except Exception as e:
                 print(f"[SMART] Smart picking failed ({type(e).__name__}: {e}) - using random moments")
-        # Fill any remaining clips with random moments
-        while len(random_start_times) < num_clips:
-            if video_duration > clip_duration:
-                random_start_times.append(random.uniform(0, video_duration - clip_duration))
-            else:
-                random_start_times.append(0)
-            moment_notes.append("")
+        if len(moments) < num_clips:
+            moments += _random_moments(moments, num_clips - len(moments), video_duration,
+                                       min(clip_duration, video_duration))
+        moments = moments[:num_clips]
 
         uploaded_clips = []
-
-        for i in range(num_clips):
-            start_time = random_start_times[i]
-            end_time = min(start_time + clip_duration, video_duration)
+        for i, moment in enumerate(moments):
+            start_time = float(moment["start"])
+            end_time = min(float(moment["end"]), float(video_duration))
+            length = end_time - start_time
             status_number = status_index if status_index is not None else i + 1
+            clip_id = db.save_clip(video_id, start_time, end_time, moment.get("hook_text", ""),
+                                   moment.get("score", 0), moment.get("reason", ""))
             job_status.clip(status_number, status="downloading", start=start_time,
                             detail="Downloading source segment")
-            print(f"[CLIPS] Clip {i+1}/{num_clips}: downloading only {start_time:.0f}s - {end_time:.0f}s...")
-            speak(f"Creating clip {i+1} of {num_clips}...")
+            print(f"[CLIPS] Clip {i+1}/{len(moments)}: downloading only {start_time:.0f}s - {end_time:.0f}s...")
+            speak(f"Creating clip {i+1} of {len(moments)}...")
 
-            segment = None
-            clip_path = None
+            segment = clip_path = None
             try:
                 segment = download_segment(video_url, video_id, i + 1, start_time, end_time)
                 if not segment:
                     print(f"[CLIPS] Could not download the section for clip {i+1}")
+                    db.set_clip_status(clip_id, "failed")
                     continue
-
-                clip_path = create_video_clip(
-                    input_video=segment,
-                    start_time=0,
-                    duration=clip_duration,
-                    vertical=is_short  # Shorts = vertical 9:16, proper video = horizontal 16:9
-                )
                 job_status.clip(status_number, status="cutting",
-                                detail="Creating vertical Short" if is_short else "Creating video")
-                if clip_path and os.path.exists(clip_path):
-                    job_status.clip(status_number, status="captioning", detail="Burning in captions")
-                    from caption_burner import add_captions
-                    clip_path = add_captions(clip_path)  # on-screen subtitles; safe no-op on failure
+                                detail="Rendering vertical Short + captions" if is_short else "Rendering video + captions")
+                clip_path = _render(segment, length, is_short, moment.get("hook_text", ""))
             except Exception as e:
                 print(f"[CLIPS] Clip {i+1} failed: {type(e).__name__}: {e}")
-                continue
             finally:
-                # The raw section is no longer needed once the Short is made
-                if segment and _remove(segment):
-                    print(f"[CLIPS] Deleted temporary section: {segment}")
-                # Sweep any half-downloaded leftovers (.part files) for this clip
-                for leftover in glob.glob(glob.escape(f"downloads/segment_{video_id}_{i+1}") + "*"):
+                _remove(segment)
+                for leftover in glob.glob(glob.escape(os.path.join(DOWNLOADS, f"segment_{video_id}_{i+1}")) + "*"):
                     _remove(leftover)
 
             if not (clip_path and os.path.exists(clip_path)):
                 print(f"[CLIPS] Clip {i+1} was not created")
+                db.set_clip_status(clip_id, "failed")
+                job_status.clip(status_number, status="failed", detail="Render failed")
                 continue
-
             print(f"[CLIPS] Created: {clip_path}")
 
-            if not upload and instagram_only and is_short:
-                # Instagram-ready mode: make a caption, save the captioned clip, no uploads anywhere
-                try:
-                    transcript = get_clip_transcript(subtitle_anchor, start_time, end_time)
-                    cap = generate_caption(
-                        source_info["title"], source_info["description"],
-                        source_info["channel"], source_info["url"],
-                        transcript, i + 1, moment_note=moment_notes[i], niche=niche, video_format=fmt)
-                except Exception:
-                    cap = {"title": source_info["title"], "description": ""}
-                from instagram_export import save_for_instagram
-                exported = save_for_instagram(clip_path, cap.get("title", ""), cap.get("description", ""),
-                                              fmt, move=True)
-                uploaded_clips.append(exported or clip_path)
-                job_status.clip(status_number, status="saved", detail="Instagram-ready clip saved")
-                continue
+            # Title / description / tags written from what is actually said in the clip
+            try:
+                transcript = get_clip_transcript(subtitle_anchor, start_time, end_time)
+                cap = generate_caption(source_info["title"], source_info["description"],
+                                       source_info["channel"], source_info["url"], transcript, i + 1,
+                                       moment_note=moment.get("reason", ""), niche=niche, video_format=fmt)
+            except Exception as e:
+                print(f"[CAPTIONS] Caption generation failed: {e}")
+                cap = {"title": source_info["title"][:60], "description": f"Clip from {source_info['url']}",
+                       "tags": [], "category_id": "24"}
 
             if not upload:
-                uploaded_clips.append(clip_path)
-                print(f"[CLIPS] Dry run: saved locally: {clip_path}")
-                job_status.clip(status_number, status="saved", detail="Dry run: saved locally")
+                if instagram_only and is_short:
+                    from instagram_export import save_for_instagram
+                    exported = save_for_instagram(clip_path, cap.get("title", ""), cap.get("description", ""),
+                                                  fmt, move=True)
+                    uploaded_clips.append(exported or clip_path)
+                    detail = "Instagram-ready clip saved"
+                else:
+                    uploaded_clips.append(clip_path)
+                    detail = "Dry run: saved locally"
+                db.set_clip_status(clip_id, "saved")
+                job_status.clip(status_number, status="saved", detail=detail)
                 continue
 
             if not uploader:
@@ -318,74 +347,55 @@ def create_and_upload_clips_from_video(video_url, num_clips=2, clip_duration=30,
                 job_status.clip(status_number, status="saved", detail="Uploader unavailable; saved locally")
                 continue
 
+            publish_at = publish_times[i] if publish_times and i < len(publish_times) else None
             try:
-                transcript = get_clip_transcript(subtitle_anchor, start_time, end_time)
-                print(f"[CAPTIONS] Writing caption for clip {i+1} (transcript: {len(transcript)} chars)...")
-                cap = generate_caption(
-                    source_info["title"], source_info["description"],
-                    source_info["channel"], source_info["url"],
-                    transcript, i + 1, moment_note=moment_notes[i], niche=niche,
-                    video_format=fmt
-                )
-                job_status.clip(status_number, status="captioning", title=cap.get("title", ""),
-                                reason=moment_notes[i])
-                title, description, tags = cap["title"], cap["description"], cap["tags"]
-                print(f"[CAPTIONS] Title: {title}")
-
-                print(f"[CLIPS] Uploading clip {i+1}/{num_clips} to YouTube...")
-                job_status.clip(status_number, status="uploading", detail="Uploading to YouTube")
+                job_status.clip(status_number, status="uploading", title=cap.get("title", ""),
+                                reason=moment.get("reason", ""), detail="Uploading to YouTube")
+                print(f"[CAPTIONS] Title: {cap['title']}")
                 video_id_uploaded = uploader.upload_video(
-                    video_file=clip_path,
-                    title=title,
-                    description=description,
-                    tags=tags,
-                    category=cap.get("category_id", "24"),
-                    privacy_status=privacy_status,
-                    pinned_comment=cap.get("pinned_comment"),
-                    video_format=fmt,
-                    publish_at=(publish_times[i] if publish_times and i < len(publish_times) else None)
-                )
-
-                if video_id_uploaded:
-                    print(f"[CLIPS] ✓ Uploaded! Video ID: {video_id_uploaded}")
-                    url_base = "https://www.youtube.com/shorts/" if is_short else "https://www.youtube.com/watch?v="
-                    print(f"[CLIPS] URL: {url_base}{video_id_uploaded}")
-                    uploaded_clips.append(video_id_uploaded)
-                    job_status.clip(status_number, status="done", id=video_id_uploaded,
-                                    url=f"{url_base}{video_id_uploaded}")
-                    speak(f"Clip {i+1} uploaded successfully!")
-                    if is_short:  # no Instagram login: save a captioned copy to post by hand
-                        from instagram_export import save_for_instagram
-                        save_for_instagram(clip_path, title, description, fmt)
-                    if DELETE_CLIPS_AFTER_UPLOAD:
-                        delete_clip_after_upload(clip_path)
-                else:
-                    print(f"[CLIPS] Failed to upload clip {i+1}. Clip kept at {clip_path}")
-                    job_status.clip(status_number, status="failed", detail="Upload failed")
-
+                    video_file=clip_path, title=cap["title"], description=cap["description"],
+                    tags=cap.get("tags"), category=cap.get("category_id", "24"),
+                    privacy_status=privacy_status, pinned_comment=cap.get("pinned_comment"),
+                    video_format=fmt, publish_at=publish_at)
             except Exception as upload_error:
                 print(f"[CLIPS] Upload error for clip {i+1}: {upload_error}. Clip kept at {clip_path}")
-                job_status.clip(status_number, status="failed", detail=str(upload_error)[:180])
+                video_id_uploaded = None
 
-            # Wait before the next upload to avoid rate limits
-            if i < num_clips - 1:
-                wait_time = 30
-                print(f"[CLIPS] Preparing next clip ({wait_time}s)...")
-                time.sleep(wait_time)
+            if video_id_uploaded:
+                url_base = "https://www.youtube.com/shorts/" if is_short else "https://www.youtube.com/watch?v="
+                print(f"[CLIPS] ✓ Uploaded: {url_base}{video_id_uploaded}" +
+                      (f" (scheduled for {publish_at})" if publish_at else ""))
+                uploaded_clips.append(video_id_uploaded)
+                db.set_clip_status(clip_id, "scheduled" if publish_at else "uploaded")
+                db.record_upload(clip_id, video_id_uploaded, cap["title"], moment.get("hook_text", ""),
+                                 moment.get("score", 0), publish_at, source_info["channel"])
+                job_status.clip(status_number, status="done", id=video_id_uploaded,
+                                url=f"{url_base}{video_id_uploaded}")
+                speak(f"Clip {i+1} uploaded successfully!")
+                if is_short:  # Reels copy (captions burned in) for Instagram publishing
+                    from instagram_export import save_for_instagram
+                    save_for_instagram(clip_path, cap["title"], cap["description"], fmt)
+                if DELETE_CLIPS_AFTER_UPLOAD:
+                    delete_clip_after_upload(clip_path)
+            else:
+                db.set_clip_status(clip_id, "failed")
+                print(f"[CLIPS] Failed to upload clip {i+1}. Clip kept at {clip_path}")
+                job_status.clip(status_number, status="failed", detail="Upload failed")
 
-        # Clean up subtitle file(s) for this video
-        for f in glob.glob(glob.escape(f"downloads/source_{video_id}") + "*"):
+            if i < len(moments) - 1 and wait_between_uploads:
+                print(f"[CLIPS] Waiting {wait_between_uploads}s before the next clip...")
+                time.sleep(wait_between_uploads)
+
+        for f in glob.glob(glob.escape(os.path.join(DOWNLOADS, f"source_{video_id}")) + "*"):
             _remove(f)
 
         if uploaded_clips:
             msg = (f"Saved {len(uploaded_clips)} Instagram-ready Reels!" if instagram_only
-                   else f"Successfully created and uploaded {len(uploaded_clips)} {fspec['label']}!")
+                   else f"Created {len(uploaded_clips)} {fspec['label']}!")
             speak(msg)
             print(f"[CLIPS] ✓ {msg}")
-            for vid in (uploaded_clips if (upload and not instagram_only) else []):
-                print(f"[CLIPS] → {'https://www.youtube.com/shorts/' if is_short else 'https://www.youtube.com/watch?v='}{vid}")
         else:
-            print("[CLIPS] No clips were successfully uploaded")
+            print("[CLIPS] No clips were successfully created/uploaded")
 
         if manage_job_status:
             job_status.finish(uploaded_clips)
@@ -393,37 +403,6 @@ def create_and_upload_clips_from_video(video_url, num_clips=2, clip_duration=30,
 
     except Exception as e:
         print(f"[CLIP AUTOMATION ERROR] {type(e).__name__}: {e}")
-        try:
-            import job_status
-            if manage_job_status:
-                job_status.finish([], str(e))
-        except Exception:
-            pass
-        return []
-
-
-def extract_best_clips(video_path, num_clips=3):
-    """Extract the best clips from a video based on engagement"""
-    try:
-        print(f"[CLIPS] Extracting {num_clips} best clips from {video_path}...")
-        # Clip extraction logic here
-        return [f"clip_{i}.mp4" for i in range(num_clips)]
-    except Exception as e:
-        print(f"[EXTRACTION ERROR] {e}")
-        return []
-
-def batch_upload_clips(clips_list, destination='youtube'):
-    """Upload multiple clips to a destination"""
-    try:
-        print(f"[BATCH UPLOAD] Uploading {len(clips_list)} clips to {destination}...")
-        uploaded = []
-        
-        for clip in clips_list:
-            print(f"[BATCH] Uploading: {clip}")
-            uploaded.append(clip)
-        
-        return uploaded
-    
-    except Exception as e:
-        print(f"[BATCH UPLOAD ERROR] {e}")
+        if manage_job_status:
+            job_status.finish([], str(e))
         return []

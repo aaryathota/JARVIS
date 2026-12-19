@@ -1,6 +1,7 @@
 """
 Video Clipper - Create short clips from long videos using FFmpeg
 """
+from paths import DOWNLOADS, CLIPS, INSTAGRAM_READY, ensure as ensure_dirs
 from job_status import say
 import os
 import subprocess
@@ -9,7 +10,6 @@ from datetime import datetime
 import random
 import shutil
 
-os.makedirs("clips", exist_ok=True)
 SETTINGS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings.json")
 
 
@@ -37,6 +37,12 @@ def _encoder(settings):
     except Exception:
         pass
     return "libx264"
+
+
+def _quality_args(encoder, settings):
+    """Constant-quality flag for the encoder: NVENC ignores -crf and needs -cq."""
+    q = str(settings.get("crf", 23))
+    return ["-cq", q] if encoder == "h264_nvenc" else ["-crf", q]
 
 
 def _drawtext(value, font, size, y):
@@ -79,7 +85,7 @@ def get_video_duration(video_path):
         return None
 
 
-def create_video_clip(input_video, start_time, duration=45, output_path=None, vertical=True):
+def create_video_clip(input_video, start_time, duration=45, output_path=None, vertical=True, ass_path=None):
     """
     Create a short clip from a video using FFmpeg
     
@@ -89,13 +95,14 @@ def create_video_clip(input_video, start_time, duration=45, output_path=None, ve
         duration: Clip duration in seconds (default 45s)
         output_path: Output file path
         vertical: Create vertical 9:16 aspect ratio for YouTube Shorts (default True)
+        ass_path: Optional .ass subtitle file burned in during the SAME encode (single pass)
     
     Returns:
         Path to created clip or None
     """
     try:
         if not output_path:
-            output_path = f"clips/clip_{datetime.now().strftime('%Y%m%d_%H%M%S')}.mp4"
+            output_path = f"{ensure_dirs(CLIPS)}/clip_{datetime.now().strftime('%Y%m%d_%H%M%S')}.mp4"
         
         say(f"[CLIPPER] Creating clip: {start_time}s - {start_time + duration}s" + (" (Shorts format)" if vertical else ""))
         
@@ -123,6 +130,8 @@ def create_video_clip(input_video, start_time, duration=45, output_path=None, ve
                                         int(branding.get("font_size", 44)), y)
                 if text_filter:
                     filter_complex += f",{text_filter}"
+            if ass_path:
+                filter_complex += f",ass={os.path.basename(ass_path)}"
             filter_complex += "[vout]"
             cmd = [
                 ffmpeg_path,
@@ -134,7 +143,7 @@ def create_video_clip(input_video, start_time, duration=45, output_path=None, ve
                 "-map", "0:a?",
                 "-c:v", encoder,
                 "-preset", "p4" if encoder == "h264_nvenc" else settings.get("preset", "fast"),
-                "-crf", str(settings.get("crf", 23)),
+                *_quality_args(encoder, settings),
                 "-c:a", "aac",
                 "-b:a", settings.get("audio_bitrate", "128k"),
                 *( ["-af", "loudnorm=I=-14:LRA=11:TP=-1.5"] if settings.get("loudnorm", True) else [] ),
@@ -149,10 +158,11 @@ def create_video_clip(input_video, start_time, duration=45, output_path=None, ve
                 "-i", input_video,
                 "-ss", str(start_time),
                 "-t", str(duration),
-                "-vf", "scale=w='min(1920,iw)':h=-2,format=yuv420p",
+                "-vf", "scale=w='min(1920,iw)':h=-2,format=yuv420p"
+                       + (f",ass={os.path.basename(ass_path)}" if ass_path else ""),
                 "-c:v", encoder,
                 "-preset", "p4" if encoder == "h264_nvenc" else settings.get("preset", "fast"),
-                "-crf", str(settings.get("crf", 23)),
+                *_quality_args(encoder, settings),
                 "-c:a", "aac",
                 "-b:a", settings.get("audio_bitrate", "128k"),
                 *( ["-af", "loudnorm=I=-14:LRA=11:TP=-1.5"] if settings.get("loudnorm", True) else [] ),
@@ -160,7 +170,18 @@ def create_video_clip(input_video, start_time, duration=45, output_path=None, ve
                 output_path
             ]
         
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=max(300, int(duration * 4)))
+        cmd = [os.path.abspath(c) if c in (input_video, output_path) else c for c in cmd]
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=max(300, int(duration * 4)),
+                                cwd=os.path.dirname(os.path.abspath(ass_path)) if ass_path else None)
+        if result.returncode != 0 and encoder != "libx264":
+            say(f"[CLIPPER] {encoder} failed, retrying on CPU (libx264)")
+            cpu = []
+            for i, c in enumerate(cmd):
+                cpu.append("libx264" if c == encoder else ("fast" if c == "p4" else c))
+            if "-cq" in cpu:
+                cpu[cpu.index("-cq")] = "-crf"
+            result = subprocess.run(cpu, capture_output=True, text=True, timeout=max(300, int(duration * 4)),
+                                    cwd=os.path.dirname(os.path.abspath(ass_path)) if ass_path else None)
         
         if result.returncode == 0 and os.path.exists(output_path):
             size_mb = os.path.getsize(output_path) / (1024 * 1024)
@@ -213,7 +234,7 @@ def create_multiple_clips(input_video, num_clips=3, clip_duration=45):
             # Random start point
             start_time = random.randint(min_start, max_start)
             
-            output_path = f"clips/clip_{i+1}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.mp4"
+            output_path = f"{ensure_dirs(CLIPS)}/clip_{i+1}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.mp4"
             clip_path = create_video_clip(input_video, start_time, clip_duration, output_path)
             
             if clip_path:
@@ -250,7 +271,7 @@ def create_highlight_clip(input_video, duration=30):
         max_start = int(total_duration * 0.8) - duration
         start_time = random.randint(min_start, max_start)
         
-        output_path = f"clips/highlight_{datetime.now().strftime('%Y%m%d_%H%M%S')}.mp4"
+        output_path = f"{ensure_dirs(CLIPS)}/highlight_{datetime.now().strftime('%Y%m%d_%H%M%S')}.mp4"
         
         return create_video_clip(input_video, start_time, duration, output_path)
     
