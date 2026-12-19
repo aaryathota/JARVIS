@@ -147,6 +147,17 @@ class YouTubeUploader:
                 return None
             charged = False   # set once YouTube has accepted the upload request
 
+            if publish_at:
+                try:   # a slot that already passed (slow batch) -> publish now instead of failing
+                    when = datetime.fromisoformat(str(publish_at).replace("Z", "+00:00"))
+                    if when.tzinfo is None:
+                        when = when.astimezone()
+                    if when <= datetime.now(when.tzinfo) + timedelta(minutes=15):
+                        say(f"[YOUTUBE] Publish slot {publish_at} already passed - publishing now")
+                        publish_at = None
+                except ValueError:
+                    say(f"[YOUTUBE] Ignoring invalid publish time: {publish_at}")
+                    publish_at = None
             upload_tags = []
             is_short = video_format != "video"  # proper videos don't get the Shorts/viral tags
             for tag in (CORE_HASHTAGS if is_short else []) + (tags or []):
