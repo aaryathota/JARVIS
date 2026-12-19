@@ -28,6 +28,7 @@ mediapipe==0.10.33
 
 # Social Media & Automation
 instagrapi==3.2.10
+spotipy==2.26.0
 google-auth-oauthlib==1.1.0
 google-auth-httplib2==0.2.0
 google-api-python-client==2.100.0

@@ -63,11 +63,13 @@ Edit `credentials.json` and add your credentials (see detailed instructions belo
 1. Visit [Spotify Developer Dashboard](https://developer.spotify.com/dashboard)
 2. Create a new application
 3. Get Client ID and Client Secret
-4. Add to `credentials.json`:
-```json
-"spotify_client_id": "your_client_id",
-"spotify_client_secret": "your_client_secret"
+4. Add these values to the project `.env` file:
+```dotenv
+SPOTIFY_CLIENT_ID=your_client_id
+SPOTIFY_CLIENT_SECRET=your_client_secret
+SPOTIFY_REDIRECT_URI=http://127.0.0.1:9999/callback
 ```
+Register the same redirect URI in the Spotify Developer app. Keep Spotify open and signed in for automatic playback; if no playback device is available, JARVIS opens Spotify search instead.
 
 ### Weather API (Optional - for weather features)
 1. Visit [OpenWeatherMap](https://openweathermap.org/api)
@@ -95,6 +97,10 @@ python main.py
 ```
 
 The assistant will start listening for voice commands.
+
+### Start JARVIS with a keyboard shortcut (Windows)
+1. Double-click `install_hotkey.bat` in the JARVIS folder once.
+2. Press **Ctrl+Alt+J** whenever you want to start JARVIS. VS Code does not need to be open.
 
 ### Access the Dashboard
 Once the assistant is running, open your browser and go to:
