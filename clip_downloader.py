@@ -1,14 +1,15 @@
 """
 YouTube Clip Downloader - Download trending/specific videos with yt-dlp
 """
+from paths import DOWNLOADS, CLIPS, INSTAGRAM_READY, ensure as ensure_dirs
 import os
 import subprocess
 import json
 from datetime import datetime
 
-os.makedirs("downloads", exist_ok=True)
+ensure_dirs(DOWNLOADS)
 
-def download_video(youtube_url, output_path="downloads"):
+def download_video(youtube_url, output_path=DOWNLOADS):
     """
     Download a YouTube video using yt-dlp
     
@@ -112,7 +113,7 @@ def download_newest_video_from_channel(channel_url):
     try:
         print(f"[DOWNLOADER] Fetching latest from: {channel_url}")
         
-        output_path = "downloads"
+        output_path = DOWNLOADS
         output_template = os.path.join(output_path, "%(title)s.%(ext)s")
         
         # Download only the latest video from channel

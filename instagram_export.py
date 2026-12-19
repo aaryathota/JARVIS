@@ -12,12 +12,13 @@ Upload them to Instagram yourself, then delete them (JARVIS never deletes this f
 Change the folder with the INSTAGRAM_EXPORT_DIR environment variable.
 """
 
+from paths import DOWNLOADS, CLIPS, INSTAGRAM_READY, ensure as ensure_dirs
 import os
 import re
 import shutil
 from datetime import datetime
 
-EXPORT_DIR = os.getenv("INSTAGRAM_EXPORT_DIR", "instagram_ready")
+EXPORT_DIR = INSTAGRAM_READY
 
 
 def _slug(text, limit=40):

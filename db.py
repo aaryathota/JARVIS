@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Iterator
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -160,10 +160,19 @@ def queued_uploads(path: str | None = None) -> list[sqlite3.Row]:
         ).fetchall()
 
 
+def _quota_day() -> str:
+    """YouTube API quota resets at midnight Pacific time, not UTC."""
+    try:
+        import pytz
+        return datetime.now(pytz.timezone("America/Los_Angeles")).date().isoformat()
+    except Exception:
+        return (datetime.now(timezone.utc) - timedelta(hours=8)).date().isoformat()
+
+
 def consume_quota(units: int, daily_limit: int, path: str | None = None) -> bool:
-    """Reserve API quota for today, returning false when the limit is reached."""
+    """Reserve API quota for today (Pacific), returning false when the limit is reached."""
     init_db(path)
-    usage_date = datetime.now(timezone.utc).date().isoformat()
+    usage_date = _quota_day()
     with connect(path) as connection:
         row = connection.execute(
             "SELECT units FROM quota_usage WHERE usage_date = ?", (usage_date,)
@@ -177,3 +186,60 @@ def consume_quota(units: int, daily_limit: int, path: str | None = None) -> bool
             (usage_date, used + units),
         )
         return True
+
+
+def refund_quota(units: int, path: str | None = None) -> None:
+    """Give back reserved quota when a request failed before YouTube charged for it."""
+    init_db(path)
+    with connect(path) as connection:
+        connection.execute(
+            "UPDATE quota_usage SET units = MAX(0, units - ?) WHERE usage_date = ?",
+            (units, _quota_day()),
+        )
+
+
+def ensure_source(video_id: str, url: str, title: str = "", channel_name: str = "",
+                  duration: float = 0, path: str | None = None) -> None:
+    """Make sure a pasted (not discovered) video exists in `sources`, for clip bookkeeping."""
+    init_db(path)
+    with connect(path) as connection:
+        connection.execute(
+            """INSERT OR IGNORE INTO sources
+               (video_id, channel_id, channel_name, title, url, published_at,
+                duration_seconds, views, likes, discovered_at)
+               VALUES (?, '', ?, ?, ?, '', ?, 0, 0, ?)""",
+            (video_id, channel_name or "", title or "", url, float(duration or 0), utc_now()),
+        )
+
+
+def set_clip_status(clip_id: int | None, status: str, path: str | None = None) -> None:
+    if not clip_id:
+        return
+    with connect(path) as connection:
+        connection.execute("UPDATE clips SET status = ? WHERE id = ?", (status, clip_id))
+
+
+def record_upload(clip_id: int | None, video_id: str, title: str, hook: str = "", score: float = 0,
+                  publish_time: str | None = None, source_channel: str = "", status: str = "uploaded",
+                  path: str | None = None) -> None:
+    init_db(path)
+    with connect(path) as connection:
+        connection.execute(
+            """INSERT INTO uploads (video_id, clip_id, title, hook, score, publish_time, source_channel, status)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(clip_id) DO UPDATE SET video_id=excluded.video_id, status=excluded.status""",
+            (video_id, clip_id, title, hook, score, publish_time, source_channel, status),
+        )
+
+
+def source_done(video_id: str, max_failures: int = 2, path: str | None = None) -> bool:
+    """A source is finished once a clip from it succeeded, or it failed `max_failures` times.
+    (Discovery used to mark every candidate as seen up front, so failed ones were lost forever.)"""
+    init_db(path)
+    with connect(path) as connection:
+        row = connection.execute(
+            """SELECT SUM(status IN ('uploaded', 'saved', 'scheduled')) AS ok,
+                      SUM(status = 'failed') AS failed
+               FROM clips WHERE source_video_id = ?""", (video_id,)
+        ).fetchone()
+        return bool(row and ((row["ok"] or 0) > 0 or (row["failed"] or 0) >= max_failures))

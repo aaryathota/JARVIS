@@ -23,6 +23,7 @@ Public API
                                             (or clip file paths when upload=False)
 """
 
+from paths import DOWNLOADS, CLIPS, INSTAGRAM_READY, ensure as ensure_dirs
 import array
 import glob
 import importlib
@@ -504,12 +505,12 @@ def smart_rewind_jobs(info, window_seconds, wanted, clip_seconds, fspec, title, 
             say(f"[LIVE] Stream only keeps ~{total:.0f}s of history - scanning that")
         say(f"[LIVE] Scanning the last {total:.0f}s (small download) to find the best moments...")
 
-        os.makedirs("downloads", exist_ok=True)
+        ensure_dirs(DOWNLOADS)
         tmp = tempfile.mkdtemp(prefix="jarvis_rew_")
         scan_file = os.path.join(tmp, "scan.mp4" if scan_pl["map"] else "scan.ts")
         t0 = time.time()
         _download_segments(window, scan_pl["map"], scan_file, ua, os.path.join(tmp, "scan_parts"))
-        wav = f"downloads/live_{vid}_{stamp}_scan.wav"
+        wav = f"{DOWNLOADS}/live_{vid}_{stamp}_scan.wav"
         r = subprocess.run([_ffmpeg(), "-y", "-loglevel", "error", "-fflags", "+genpts", "-i", scan_file,
                             "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav],
                            capture_output=True, text=True, timeout=600)
@@ -557,8 +558,8 @@ def smart_rewind_jobs(info, window_seconds, wanted, clip_seconds, fspec, title, 
                 say(f"[LIVE] Downloading only moment {n}/{len(moments)} "
                     f"({span:.0f}s at {hv['height'] or 'best'}p)...")
                 ext = ".mp4" if hv_pl["map"] else ".ts"
-                raw = f"downloads/live_{vid}_{stamp}_m{n}{ext}"
-                mkv = f"downloads/live_{vid}_{stamp}_m{n}.mkv"
+                raw = f"{DOWNLOADS}/live_{vid}_{stamp}_m{n}{ext}"
+                mkv = f"{DOWNLOADS}/live_{vid}_{stamp}_m{n}.mkv"
                 try:
                     _download_segments([by_seq[q] for q in seqs], hv_pl["map"], raw, ua,
                                        os.path.join(tmp, f"{hv['height']}p_m{n}"))
@@ -796,8 +797,8 @@ def clip_live_stream(url, num_clips=2, clip_seconds=None, rewind_minutes=5, watc
     if upload and not uploader:
         say("[LIVE] Not signed in to YouTube - clips will be saved locally instead")
 
-    os.makedirs("downloads", exist_ok=True)
-    os.makedirs("clips", exist_ok=True)
+    ensure_dirs(DOWNLOADS)
+    ensure_dirs(CLIPS)
     results, slot = [], 0
 
     def _process(job, slot_no):
@@ -883,7 +884,7 @@ def clip_live_stream(url, num_clips=2, clip_seconds=None, rewind_minutes=5, watc
         shared = None
         if jobs is None:
             # Fallback / watch rounds: get the whole footage, then pick moments inside it
-            shared = f"downloads/live_{vid}_{stamp}.mkv"
+            shared = f"{DOWNLOADS}/live_{vid}_{stamp}.mkv"
             got = record_live(inputs, shared, rec_seconds, rewind_seconds=rewind, ua=ua)
             if got < MIN_USEFUL_SECONDS:
                 say("[LIVE] Not enough footage (stream may have ended)")
