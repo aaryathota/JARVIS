@@ -137,7 +137,7 @@ Create a `credentials.json` file in the project root with the following structur
 - Download JSON and fill in the values above
 
 **Optional Credentials** (add as needed):
-- `spotify_client_id` & `spotify_client_secret` - For music control
+- Spotify API credentials: add `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, and `SPOTIFY_REDIRECT_URI=http://127.0.0.1:9999/callback` to the project `.env` file. Register that exact redirect URI in your Spotify Developer app. Keep Spotify open and signed in for automatic playback; otherwise JARVIS opens a Spotify search.
 - `weather_api_key` - From WeatherAPI.com (free tier available)
 - `elevenlabs_api_key` - For advanced text-to-speech
 
@@ -148,6 +148,8 @@ Simply run the assistant and speak commands:
 ```bash
 python main.py
 ```
+
+On Windows, run `install_hotkey.bat` once to add a desktop shortcut. After that, press **Ctrl+Alt+J** to start JARVIS directly, without opening VS Code.
 
 **Voice Commands:**
 - "What's the weather today?"

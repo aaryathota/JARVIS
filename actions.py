@@ -18,7 +18,13 @@ import numpy as np
 
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
-from config import EMAIL_SENDER, EMAIL_PASSWORD, SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET
+from config import (
+    EMAIL_SENDER,
+    EMAIL_PASSWORD,
+    SPOTIFY_CLIENT_ID,
+    SPOTIFY_CLIENT_SECRET,
+    SPOTIFY_REDIRECT_URI,
+)
 from ai import ask_ai_text
 
 # Simple in-memory reminder storage
@@ -679,7 +685,7 @@ def get_spotify_client():
         client = spotipy.Spotify(auth_manager=SpotifyOAuth(
             client_id=SPOTIFY_CLIENT_ID,
             client_secret=SPOTIFY_CLIENT_SECRET,
-            redirect_uri="http://127.0.0.1:9999/callback",
+            redirect_uri=SPOTIFY_REDIRECT_URI,
             scope="user-modify-playback-state user-read-playback-state",
             cache_path=".spotifycache",
             show_dialog=False

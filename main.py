@@ -6,6 +6,7 @@ import signal
 import subprocess
 import traceback
 import requests
+from urllib.parse import quote
 
 from voice import listen, stop_listening
 from ai import ask_ai_text, decide_action, parse_intent, is_casual_query, handle_casual_query
@@ -1034,23 +1035,24 @@ def execute(command):
                 speak(f"Now playing {music_query} on Spotify")
                 print("[MUSIC] [OK] Successfully playing on Spotify")
             else:
-                print(f"[MUSIC] Spotify failed, falling back to YouTube")
-                speak(f"Spotify is not available. Opening {music_query} on YouTube instead")
-                youtube_url = f"https://www.youtube.com/results?search_query={music_query.replace(' ', '+')}"
-                pass  # webbrowser imported at top of file
-                webbrowser.open(youtube_url, new=1)
-                print(f"[MUSIC] Opened YouTube: {music_query}")
+                print("[MUSIC] Spotify playback unavailable; opening Spotify search")
+                speak(
+                    f"I couldn't start Spotify playback. Opening Spotify search for "
+                    f"{music_query}. Make sure Spotify is open and signed in, then try again."
+                )
+                spotify_url = f"https://open.spotify.com/search/{quote(music_query)}"
+                webbrowser.open(spotify_url, new=1)
+                print(f"[MUSIC] Opened Spotify search: {music_query}")
         except Exception as e:
             print(f"[MUSIC ERROR] {type(e).__name__}: {e}")
-            speak("Could not play music. Opening YouTube instead.")
+            speak("Could not start Spotify playback. Opening Spotify search instead.")
             try:
                 music_query = clean_music_query(command)
                 if music_query:
-                    youtube_url = f"https://www.youtube.com/results?search_query={music_query.replace(' ', '+')}"
-                    pass  # webbrowser imported at top of file
-                    webbrowser.open(youtube_url, new=1)
-            except:
-                pass
+                    spotify_url = f"https://open.spotify.com/search/{quote(music_query)}"
+                    webbrowser.open(spotify_url, new=1)
+            except Exception as fallback_error:
+                print(f"[MUSIC] Could not open Spotify search: {fallback_error}")
         return
 
     # -----------------------
