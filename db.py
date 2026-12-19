@@ -130,6 +130,7 @@ def clip_overlaps(source_video_id: str, start: float, end: float,
         row = connection.execute(
             """SELECT 1 FROM clips
                WHERE source_video_id = ? AND start_seconds < ? AND end_seconds > ?
+                 AND status NOT IN ('failed', 'dryrun')
                LIMIT 1""",
             (source_video_id, end, start),
         ).fetchone()
@@ -143,13 +144,21 @@ def save_clip(source_video_id: str, start: float, end: float, hook_text: str = "
         return None
     init_db(path)
     with connect(path) as connection:
-        cursor = connection.execute(
+        # The same exact range may exist from a dry run or a failed attempt: reuse that row
+        connection.execute(
             """INSERT INTO clips
                (source_video_id, start_seconds, end_seconds, hook_text, score, reason)
-               VALUES (?, ?, ?, ?, ?, ?)""",
+               VALUES (?, ?, ?, ?, ?, ?)
+               ON CONFLICT(source_video_id, start_seconds, end_seconds)
+               DO UPDATE SET status = 'queued', hook_text = excluded.hook_text,
+                             score = excluded.score, reason = excluded.reason""",
             (source_video_id, start, end, hook_text, score, reason),
         )
-        return int(cursor.lastrowid)
+        row = connection.execute(
+            "SELECT id FROM clips WHERE source_video_id = ? AND start_seconds = ? AND end_seconds = ?",
+            (source_video_id, start, end),
+        ).fetchone()
+        return int(row["id"]) if row else None
 
 
 def queued_uploads(path: str | None = None) -> list[sqlite3.Row]:
