@@ -6,11 +6,11 @@ import argparse
 import json
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from db import init_db, save_source, source_seen
+from db import init_db, save_source, source_done
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CHANNELS_FILE = os.path.join(HERE, "channels.json")
@@ -28,6 +28,7 @@ class Channel:
     clipping_permitted: bool
     credit_text: str
     handle: str = ""
+    suggested: bool = False      # added automatically by the trending scan; waits for your approval
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,7 @@ class Candidate:
     score: float
     niche: str = "entertainment"
     max_clips: int = 3
+    trending: bool = False
 
 
 def load_channels(path: str = CHANNELS_FILE) -> list[Channel]:
@@ -58,6 +60,7 @@ def load_channels(path: str = CHANNELS_FILE) -> list[Channel]:
         clipping_permitted=bool(item.get("clipping_permitted", False)),
         credit_text=str(item.get("credit_text", "")),
         handle=str(item.get("handle", "")),
+        suggested=bool(item.get("suggested", False)),
     ) for item in raw]
 
 
@@ -127,8 +130,8 @@ def set_channel_permission(channel_id: str, permitted: bool,
     found = False
     for channel in channels:
         if any(target == _identifier(value) for value in (channel.channel_id, channel.handle, channel.name)):
-            channel = Channel(channel.channel_id, channel.name, channel.niche,
-                              permitted, channel.credit_text)
+            # dataclasses.replace keeps the handle (the old code dropped it)
+            channel = replace(channel, clipping_permitted=permitted, suggested=False)
             found = True
         updated.append(channel)
     if found:
@@ -165,9 +168,11 @@ def _service(api_key: str | None = None):
 
 def discover_candidates(limit: int = 10, db_path: str | None = None,
                         channels_path: str = CHANNELS_FILE,
-                        service: Any | None = None) -> list[Candidate]:
-    """Fetch and rank permitted videos from the last 48 hours."""
+                        service: Any | None = None, trending: dict | None = None) -> list[Candidate]:
+    """Fetch and rank permitted videos from the last 48 hours.
+    trending: {video_id: rank} from trending_video_ids() - those videos get a score boost."""
     init_db(db_path)
+    trending = trending or {}
     permitted_channels = [channel for channel in load_channels(channels_path)
                           if channel.clipping_permitted]
     if not permitted_channels:
@@ -210,7 +215,7 @@ def discover_candidates(limit: int = 10, db_path: str | None = None,
             live = item.get("snippet", {}).get("liveBroadcastContent") == "live"
             if live or now - published > MAX_AGE or not MIN_DURATION <= duration <= MAX_DURATION:
                 continue
-            if source_seen(video_id, db_path):
+            if source_done(video_id, path=db_path):   # already clipped, or failed twice
                 continue
             stats = item.get("statistics", {})
             views = int(stats.get("viewCount", 0))
@@ -225,24 +230,65 @@ def discover_candidates(limit: int = 10, db_path: str | None = None,
                 duration_seconds=duration,
                 views=views,
                 likes=likes,
-                score=_score(views, likes, published, now),
+                score=_score(views, likes, published, now) * (2.0 if video_id in trending else 1.0),
                 niche=channel.niche,
+                trending=video_id in trending,
             )
             save_source(candidate.__dict__, db_path)
             candidates.append(candidate)
 
     candidates.sort(key=lambda candidate: candidate.score, reverse=True)
+    # At most 2 videos per channel per day so one creator does not fill the whole batch
     selected: list[Candidate] = []
-    source_counts: dict[str, int] = {}
+    per_channel: dict[str, int] = {}
     for candidate in candidates:
-        count = source_counts.get(candidate.video_id, 0)
-        if count >= 3:
+        if per_channel.get(candidate.channel_id, 0) >= 2:
             continue
         selected.append(candidate)
-        source_counts[candidate.video_id] = count + 1
+        per_channel[candidate.channel_id] = per_channel.get(candidate.channel_id, 0) + 1
         if len(selected) >= limit:
             break
     return selected
+
+
+# --------------------------------------------------------------------------
+# Trending scan (YouTube "Trending" chart: 1 API unit per region)
+# --------------------------------------------------------------------------
+def trending_video_ids(regions: list[str] | None = None, service: Any | None = None,
+                       channels_path: str = CHANNELS_FILE, suggest: bool = True) -> dict[str, int]:
+    """Read today's trending chart for each region. Returns {video_id: rank} for boosting.
+    With suggest=True, trending creators that are not on your list are added to channels.json
+    as DISABLED suggestions ("suggested": true) - enable the ones you are allowed to clip."""
+    regions = regions or [r.strip().upper() for r in os.getenv("TRENDING_REGIONS", "IN,US").split(",") if r.strip()]
+    youtube = service or _service()
+    ranks: dict[str, int] = {}
+    new_channels: dict[str, tuple[str, str]] = {}
+    for region in regions:
+        try:
+            items = youtube.videos().list(part="snippet", chart="mostPopular", regionCode=region,
+                                          maxResults=50).execute().get("items", [])
+        except Exception as error:
+            print(f"[TRENDING] {region}: {error}")
+            continue
+        for rank, item in enumerate(items, 1):
+            ranks[item["id"]] = min(rank, ranks.get(item["id"], rank))
+            snippet = item.get("snippet", {})
+            if snippet.get("channelId"):
+                new_channels.setdefault(snippet["channelId"], (snippet.get("channelTitle", ""),
+                                                               CATEGORY_NICHE.get(snippet.get("categoryId", ""), "entertainment")))
+    if suggest and new_channels:
+        channels = load_channels(channels_path)
+        known = {c.channel_id for c in channels}
+        added = [Channel(cid, name or cid, niche, False, f"Clip from {name}", "", True)
+                 for cid, (name, niche) in new_channels.items() if cid not in known]
+        if added:
+            save_channels(channels + added[:20], channels_path)
+            print(f"[TRENDING] Suggested {min(len(added), 20)} trending channels (disabled until you enable them)")
+    return ranks
+
+
+CATEGORY_NICHE = {"20": "gaming", "10": "music", "28": "technology", "27": "science",
+                  "23": "entertainment", "24": "entertainment", "22": "entertainment", "17": "sports"}
 
 
 def main() -> None:
@@ -262,6 +308,8 @@ def main() -> None:
     seed = subparsers.add_parser("seed-popular")
     seed.add_argument("--limit", type=int, default=8)
     subparsers.add_parser("list")
+    subparsers.add_parser("suggestions", help="trending creators waiting for your approval")
+    subparsers.add_parser("trending", help="scan today's trending chart and suggest creators")
     args = parser.parse_args()
     if args.action == "add":
         add_channel(args.channel_id, args.name, args.niche, args.credit)
@@ -273,6 +321,12 @@ def main() -> None:
         print("disabled" if set_channel_permission(args.channel_id, False) else "not found")
     elif args.action == "seed-popular":
         print(f"added {seed_popular(args.limit)} starter channels")
+    elif args.action == "trending":
+        print(f"{len(trending_video_ids())} trending videos read")
+    elif args.action == "suggestions":
+        for channel in load_channels():
+            if channel.suggested and not channel.clipping_permitted:
+                print(f"{channel.channel_id}\t{channel.name}\t{channel.niche}")
     else:
         for channel in load_channels():
             print(f"{channel.channel_id}\t{channel.name}\t{channel.niche}\t{channel.clipping_permitted}")
