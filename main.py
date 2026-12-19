@@ -1007,7 +1007,7 @@ def execute(command):
                                        and ("instagram" in command or "insta" in command)):
         try:
             print(f"[INSTAGRAM] Instagram upload command: {command}")
-            speak("I'll make Instagram-ready Reels with captions. I won't log in to Instagram, so you upload them yourself.")
+            speak("I'll make Instagram Reels with captions. If Instagram is connected they post automatically at the next peak time.")
             
             print("\n" + "="*60)
             print("📱 INSTAGRAM REELS CREATOR")
@@ -1052,9 +1052,9 @@ def execute(command):
                     for i, clip_file in enumerate(results, 1):
                         print(f"Reel {i}: {clip_file}")
                     print("=" * 60)
-                    print("Upload them to Instagram yourself, then delete them from the folder.\n")
-                    speak(f"Done. I saved {len(results)} Instagram-ready Reels with captions in the instagram ready folder. "
-                          "Upload them and delete them when you are done.")
+                    print("Queued for auto-posting (python instagram_publisher.py --status). "
+                          "If Instagram isn't connected yet, upload them from instagram_ready/ by hand.\n")
+                    speak(f"Done. {len(results)} Reels are ready and queued for Instagram.")
                 else:
                     print("\n❌ Could not create Reels. Check the video URL and your internet connection.\n")
                     speak("I could not create the Reels. Check the video link and try again.")

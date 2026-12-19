@@ -780,42 +780,24 @@ def generate_instagram_reels(num_clips=3):
 
 
 def upload_to_instagram_reels(video_paths, captions=None):
-    """Upload videos to Instagram as Reels"""
+    """Queue videos for Instagram Reels via the official API (instagram_publisher.py posts them
+    at the next peak window). The old password login (instagrapi) is disabled to protect the account."""
     try:
-        from instagram_uploader import instagram_uploader
+        from instagram_export import save_for_instagram
         from utils import speak
-        
-        if not instagram_uploader.is_authenticated:
-            speak("Instagram not authenticated. Please add credentials to credentials.json")
-            return False
-        
         if not isinstance(video_paths, list):
             video_paths = [video_paths]
-        
-        uploaded_count = 0
-        
+        queued = 0
         for idx, video_path in enumerate(video_paths):
             if not os.path.exists(video_path):
                 print(f"[INSTAGRAM] Video not found: {video_path}")
                 continue
-            
-            caption = captions[idx] if captions and idx < len(captions) else "Check this out!"
-            hashtags = ""
-            
-            print(f"[INSTAGRAM] Uploading reel {idx+1}/{len(video_paths)}")
-            result = instagram_uploader.upload_video(video_path, caption=caption, hashtags=hashtags)
-            
-            if result:
-                uploaded_count += 1
-                speak(f"Reel {idx+1} uploaded successfully!")
-        
-        if uploaded_count > 0:
-            speak(f"Successfully uploaded {uploaded_count} reels to Instagram!")
-            return True
-        else:
-            speak("Failed to upload reels")
-            return False
-    
+            caption = captions[idx] if captions and idx < len(captions) else ""
+            if save_for_instagram(video_path, os.path.splitext(os.path.basename(video_path))[0],
+                                  caption, "short", queue=True):
+                queued += 1
+        speak(f"Queued {queued} reels for Instagram." if queued else "No reels were queued.")
+        return queued > 0
     except Exception as e:
         print(f"[INSTAGRAM ERROR] {str(e)}")
         return False
