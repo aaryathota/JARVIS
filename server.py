@@ -5,7 +5,7 @@ INTEGRATED WITH REAL BACKEND EXECUTION
 """
 
 from flask import Flask, render_template, request, jsonify, send_from_directory
-from flask_cors import CORS
+from local_security import protect
 import threading
 import os
 from datetime import datetime
@@ -30,7 +30,7 @@ STATIC_PATH = os.path.join(BASE_DIR, 'ui')
 
 # Flask app with static folder
 app = Flask(__name__, static_folder=UI_PATH, static_url_path='/static')
-CORS(app)
+protect(app)  # local-only guard (replaces wide-open CORS)
 
 # ============================================
 # SMART COMMAND DETECTION & APP OPENER

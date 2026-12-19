@@ -2,6 +2,13 @@ import threading
 import webbrowser
 import sys
 import os
+
+os.chdir(os.path.dirname(os.path.abspath(__file__)))   # same files whichever folder JARVIS starts from
+try:
+    from log_setup import setup_logging
+    setup_logging("jarvis")                            # everything printed also goes to logs/jarvis.log
+except Exception as _log_error:
+    print(f"[WARNING] File logging unavailable: {_log_error}")
 import signal
 import subprocess
 import traceback

@@ -3,7 +3,7 @@ Dashboard Server - Web UI for JARVIS Assistant
 """
 
 from flask import Flask, render_template, jsonify, request, redirect, send_from_directory
-from flask_cors import CORS
+from local_security import protect
 import json
 import threading
 import os
@@ -12,7 +12,7 @@ import os
 import os
 UI_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ui')
 app = Flask(__name__, template_folder=UI_DIR, static_folder=UI_DIR)
-CORS(app)
+protect(app)  # local-only guard (replaces wide-open CORS)
 
 # Import modules
 from system_stats import system_stats
