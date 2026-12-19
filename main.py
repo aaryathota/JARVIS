@@ -311,37 +311,12 @@ def force_shutdown():
     except:
         pass
     
-    # 6. Close all threads
-    try:
-        for thread in threading.enumerate():
-            if thread is not threading.current_thread():
-                try:
-                    if hasattr(thread, '_stop'):
-                        thread._stop()
-                except:
-                    pass
-    except:
-        pass
-    
-    # 7. Kill taskbar audio processes
-    print("[CLEANUP] Killing audio processes...")
-    os.system('taskkill /F /IM audiodg.exe >nul 2>&1')
-    os.system('taskkill /F /IM sndvol.exe >nul 2>&1')
-    
-    # 8. Kill all python.exe except this one (one last time)
-    print("[CLEANUP] Killing all other Python processes...")
-    os.system(f'taskkill /F /IM python.exe >nul 2>&1')
-    
-    # 9. Python garbage collection
+    # 6. End only THIS JARVIS process. Never kill other programs: an earlier version
+    #    ran `taskkill /IM python.exe` and `taskkill /IM audiodg.exe`, which killed every
+    #    Python program on the PC and the Windows audio service.
     print("[DONE] System terminated")
-    import gc
-    gc.collect()
-    
-    # Force immediate termination
-    if sys.platform == "win32":
-        os.system(f"taskkill /F /PID {os.getpid()} >nul 2>&1")
-    else:
-        os.kill(os.getpid(), signal.SIGKILL)
+    sys.stdout.flush()
+    os._exit(0)
 
 # Handle Ctrl+C gracefully
 def signal_handler(sig, frame):
@@ -403,196 +378,19 @@ def smart_move_mouse(command):
 # SMART AI-BASED COMMAND DETECTION (FAST)
 # -----------------------
 def get_smart_intent(command):
-    """Use Groq AI to intelligently understand what the user wants"""
+    """Keyword fallback (used only when the AI router is offline).
+    Ordered, whole-word rules live in keyword_intents.py so clip/upload commands win over
+    words like 'latest' or 'send', and only an exact 'stop'/'exit' shuts JARVIS down."""
     try:
-        from ai import ask_ai_text
-        
-        # Fast keyword matching - no AI needed for obvious commands
-        cmd_lower = command.lower()
-        print(f"[INTENT] Analyzing: '{cmd_lower}'")
-
-        if "run daily clips" in cmd_lower or "daily clips" == cmd_lower.strip():
-            print("[INTENT] Detected DAILY CLIPS keyword")
-            return {"intent": "daily_clips", "target": command, "confidence": 1.0}
-        if any(phrase in cmd_lower for phrase in ("add channel", "remove channel", "enable channel", "disable channel")):
-            print("[INTENT] Detected CHANNEL MANAGEMENT keyword")
-            return {"intent": "channel_management", "target": command, "confidence": 1.0}
-        
-        if any(word in cmd_lower for word in ["email", "mail", "send"]):
-            print("[INTENT] [OK] Detected EMAIL keyword")
-            return {"intent": "send_email", "target": "", "confidence": 1.0}
-        if any(word in cmd_lower for word in ["reminder", "remind", "alarm"]):
-            print("[INTENT] ✓ Detected REMINDER keyword")
-            return {"intent": "reminder", "target": "", "confidence": 1.0}
-        if any(word in cmd_lower for word in ["news", "headlines", "latest"]):
-            print("[INTENT] [OK] Detected NEWS keyword")
-            # Extract news query from command
-            news_query = cmd_lower.replace("news", "").replace("headlines", "").replace("latest", "").replace("about", "").replace("on", "").strip()
-            if not news_query:
-                news_query = "general"
-            print(f"[INTENT] News query: {news_query}")
-            return {"intent": "news", "target": news_query, "confidence": 1.0}
-        if any(word in cmd_lower for word in ["suggest", "ideas", "how to", "tips", "best way", "what should", "guide me", "show me how"]):
-            print("[INTENT] [OK] Detected SUGGESTIONS keyword")
-            suggestion_topic = cmd_lower.replace("suggest", "").replace("ideas", "").replace("how to", "").replace("tips", "").replace("best way", "").replace("what should", "").replace("guide me", "").replace("show me how", "").strip()
-            return {"intent": "suggestions", "target": suggestion_topic, "confidence": 1.0}
-        
-        # CHECK VIDEO/CONTENT CREATION FIRST (before generic make/create)
-        if any(word in cmd_lower for word in ["shorts", "create shorts", "upload shorts", "youtube shorts", "make clips", "create clips"]):
-            print("[INTENT] ✓ Detected YOUTUBE SHORTS keyword")
-            return {"intent": "youtube_shorts", "target": command, "confidence": 1.0}
-        if any(word in cmd_lower for word in ["instagram", "insta", "reels", "create reels", "upload reels"]):
-            print("[INTENT] ✓ Detected INSTAGRAM REELS keyword")
-            return {"intent": "instagram_reels", "target": command, "confidence": 1.0}
-        
-        # Generic make/create (after specific video commands)
-        if any(word in cmd_lower for word in ["make", "create", "build", "design", "craft", "can you help me make", "how do i make"]):
-            print("[INTENT] [OK] Detected MAKE/CREATE keyword")
-            make_topic = cmd_lower.replace("make", "").replace("create", "").replace("build", "").replace("design", "").replace("craft", "").replace("can you help me", "").replace("how do i", "").strip()
-            return {"intent": "make_suggestions", "target": make_topic, "confidence": 1.0}
-        if any(word in cmd_lower for word in ["weather", "temperature", "climate"]):
-            print("[INTENT] [OK] Detected WEATHER keyword")
-            # Extract location from command like "weather for [location]"
-            weather_query = cmd_lower.replace("weather", "").replace("temperature", "").replace("climate", "").replace("for", "").replace("in", "").strip()
-            if not weather_query:
-                weather_query = ""  # Will use DEFAULT_LOCATION from config
-            print(f"[INTENT] Weather location: {weather_query if weather_query else 'default'}")
-            return {"intent": "weather", "target": weather_query, "confidence": 1.0}
-        if any(word in cmd_lower for word in ["music", "play", "spotify", "song"]):
-            print("[INTENT] ✓ Detected MUSIC keyword")
-            return {"intent": "play_music", "target": "", "confidence": 1.0}
-        if any(word in cmd_lower for word in ["open", "website", "browser", "visit"]):
-            print("[INTENT] ✓ Detected WEBSITE keyword")
-            return {"intent": "open_website", "target": "", "confidence": 1.0}
-        if any(word in cmd_lower for word in ["remember", "save", "note"]):
-            print("[INTENT] ✓ Detected MEMORY_SAVE keyword")
-            return {"intent": "memory_save", "target": command, "confidence": 1.0}
-        if any(word in cmd_lower for word in ["recall", "what did", "remember that"]):
-            print("[INTENT] ✓ Detected MEMORY_RECALL keyword")
-            return {"intent": "memory_recall", "target": "", "confidence": 1.0}
-        if any(word in cmd_lower for word in ["should", "advise", "help"]):
-            print("[INTENT] ✓ Detected DECISION keyword")
-            return {"intent": "decision", "target": command, "confidence": 1.0}
-        if any(word in cmd_lower for word in ["check", "inbox", "read"]):
-            print("[INTENT] [OK] Detected CHECK_EMAIL keyword")
-            return {"intent": "check_email", "target": "", "confidence": 1.0}
-        if any(word in cmd_lower for word in ["restaurant", "eat", "food", "hungry", "lunch", "dinner"]):
-            print("[INTENT] [OK] Detected RESTAURANT keyword")
-            cuisine = ""
-            for c in ["indian", "chinese", "italian", "mexican", "thai", "japanese", "korean"]:
-                if c in cmd_lower:
-                    cuisine = c
-                    break
-            return {"intent": "restaurant", "target": cuisine, "confidence": 1.0}
-        if any(word in cmd_lower for word in ["directions", "route", "navigate", "go to"]):
-            print("[INTENT] [OK] Detected DIRECTIONS keyword")
-            destination = cmd_lower.replace("directions to", "").replace("route to", "").replace("navigate to", "").replace("go to", "").strip()
-            return {"intent": "directions", "target": destination, "confidence": 1.0}
-        if any(word in cmd_lower for word in ["start project", "new project", "begin project", "project starter", "start a project"]):
-            print("[INTENT] [OK] Detected PROJECT STARTER keyword")
-            project_name = cmd_lower.replace("start", "").replace("new", "").replace("begin", "").replace("project", "").replace("a", "").strip()
-            return {"intent": "project_starter", "target": project_name, "confidence": 1.0}
-        if any(word in cmd_lower for word in ["earth", "satellite", "maps"]):
-            print("[INTENT] [OK] Detected MAPS keyword")
-            return {"intent": "maps", "target": "", "confidence": 1.0}
-        if any(word in cmd_lower for word in ["stop", "exit", "quit", "shutdown", "close", "goodbye", "bye"]):
-            print("[INTENT] [OK] Detected STOP keyword")
-            return {"intent": "stop_system", "target": "", "confidence": 1.0}
-        
-        # --------------------------
-        # NEW FEATURE KEYWORDS
-        # --------------------------
-        
-        # TODO/TASK MANAGEMENT
-        if any(word in cmd_lower for word in ["todo", "task", "add task", "list tasks", "complete task", "delete task"]):
-            print("[INTENT] ✓ Detected TODO keyword")
-            return {"intent": "todo", "target": cmd_lower, "confidence": 1.0}
-        
-        # CALENDAR/SCHEDULING
-        if any(word in cmd_lower for word in ["calendar", "schedule", "event", "meeting", "remind me in", "add event"]):
-            print("[INTENT] ✓ Detected CALENDAR keyword")
-            return {"intent": "calendar", "target": cmd_lower, "confidence": 1.0}
-        
-        # EXPENSE TRACKING
-        if any(word in cmd_lower for word in ["expense", "spending", "cost", "budget", "spent", "log expense", "money"]):
-            print("[INTENT] ✓ Detected EXPENSE keyword")
-            return {"intent": "expense", "target": cmd_lower, "confidence": 1.0}
-        
-        # ENTERTAINMENT
-        if any(word in cmd_lower for word in ["joke", "trivia", "riddle", "game", "meditation", "entertainment"]):
-            print("[INTENT] ✓ Detected ENTERTAINMENT keyword")
-            return {"intent": "entertainment", "target": cmd_lower, "confidence": 1.0}
-        
-        # MEDIA HANDLING
-        if any(word in cmd_lower for word in ["download", "video", "audio", "convert", "qr code", "media"]):
-            print("[INTENT] ✓ Detected MEDIA keyword")
-            return {"intent": "media", "target": cmd_lower, "confidence": 1.0}
-        
-        # DEVELOPER TOOLS
-        if any(word in cmd_lower for word in ["code", "programming", "api test", "debug", "format code", "git", "explain code"]):
-            print("[INTENT] ✓ Detected DEVELOPER keyword")
-            return {"intent": "developer", "target": cmd_lower, "confidence": 1.0}
-        
-        # AI/ML FEATURES
-        if any(word in cmd_lower for word in ["sentiment", "analyze", "spam", "translate", "ai model", "image recognition"]):
-            print("[INTENT] ✓ Detected AI/ML keyword")
-            return {"intent": "aiml", "target": cmd_lower, "confidence": 1.0}
-        
-        # COMMUNICATION
-        if any(word in cmd_lower for word in ["sms", "whatsapp", "call", "message", "text", "email to", "post"]):
-            print("[INTENT] ✓ Detected COMMUNICATION keyword")
-            return {"intent": "communication", "target": cmd_lower, "confidence": 1.0}
-        
-        # SYSTEM FEATURES
-        if any(word in cmd_lower for word in ["screenshot", "screen record", "system info", "disk space", "backup", "processes"]):
-            print("[INTENT] ✓ Detected SYSTEM keyword")
-            return {"intent": "system", "target": cmd_lower, "confidence": 1.0}
-        
-        # WEBSITE BUILDER
-        if any(word in cmd_lower for word in ["build website", "create website", "web app", "generate website", "app builder"]):
-            print("[INTENT] ✓ Detected WEBSITE BUILDER keyword")
-            return {"intent": "website_builder", "target": cmd_lower, "confidence": 1.0}
-        
-        # SYSTEM STATS - New feature
-        if any(word in cmd_lower for word in ["system stats", "cpu usage", "memory usage", "disk usage", "what are my stats"]):
-            print("[INTENT] ✓ Detected SYSTEM STATS keyword")
-            return {"intent": "system_stats", "target": cmd_lower, "confidence": 1.0}
-        
-        # WORKFLOWS - New feature
-        if any(word in cmd_lower for word in ["create workflow", "workflow", "save commands", "command chain", "macro", "execute workflow", "run workflow", "show workflows", "list workflows", "my workflows"]):
-            print("[INTENT] ✓ Detected WORKFLOW keyword")
-            return {"intent": "workflow", "target": cmd_lower, "confidence": 1.0}
-        
-        # EVENTS/SUMMARY - New feature
-        if any(word in cmd_lower for word in ["what happened", "summary", "event summary", "while i was away", "what did i miss"]):
-            print("[INTENT] ✓ Detected EVENTS SUMMARY keyword")
-            return {"intent": "events_summary", "target": cmd_lower, "confidence": 1.0}
-        
-        # ALERTS - New feature
-        if any(word in cmd_lower for word in ["set alert", "create alert", "new alert", "alert me", "remind me"]):
-            print("[INTENT] ✓ Detected ALERTS keyword")
-            return {"intent": "alerts", "target": cmd_lower, "confidence": 1.0}
-        
-        # DASHBOARD - New feature
-        if any(word in cmd_lower for word in ["show dashboard", "open dashboard", "dashboard", "show me stats"]):
-            print("[INTENT] ✓ Detected DASHBOARD keyword")
-            return {"intent": "dashboard", "target": cmd_lower, "confidence": 1.0}
-        
-        # For everything else use AI fallback
-        print("[INTENT] No keyword match - returning unknown")
-        return {
-            "intent": "unknown",
-            "target": "",
-            "confidence": 0.0
-        }
+        from keyword_intents import detect
+        data = detect(command)
+        print(f"[INTENT] Keyword fallback -> {data['intent']}")
+        return data
     except Exception as e:
         print(f"[INTENT ERROR] {e}")
-        return {
-            "intent": "unknown",
-            "target": "",
-            "confidence": 0.0
-        }
-    
+        return {"intent": "unknown", "target": "", "confidence": 0.0}
+
+
 # -----------------------
 # AI INTENT ROUTING + BROWSER POLICY
 # -----------------------
@@ -760,8 +558,8 @@ Respond ONLY with TIME:value|TEXT:value format."""
                 now = datetime.now()
                 
                 if target_time < now:
-                    # If parsed time is in past, assume next occurrence
-                    target_time = target_time.replace(day=now.day + 1)
+                    # Parsed time already passed today -> next day (timedelta is safe at month end)
+                    target_time = target_time + timedelta(days=1)
                 
                 wait_seconds = (target_time - now).total_seconds()
                 
@@ -832,18 +630,12 @@ def send_email_ai(command):
             return
         
         # Step 2: Use AI to extract and validate email
-        email_extraction_prompt = f"""Extract the email address from this input:
-"{recipient_input}"
-
-If it's a complete email (user@domain.com), return it as is.
-If it's a name, assume it's gmail and make it: name@gmail.com
-
-Return ONLY the email address, nothing else."""
+        # Never guess an address (a name -> name@gmail.com could email a stranger)
+        found = re.search(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", recipient_input)
+        recipient_email = found.group(0) if found else ""
+        print(f"[EMAIL] Recipient: {recipient_email or '(none)'}")
         
-        recipient_email = ask_ai_text(email_extraction_prompt).strip()
-        print(f"[EMAIL] Extracted email: {recipient_email}")
-        
-        if "@" not in recipient_email:
+        if not recipient_email:
             speak(f"Invalid email. I understood {recipient_email}. Type the email again with the full address")
             print("[EMAIL] Invalid email format - cancelled")
             return
@@ -898,7 +690,7 @@ SUBJECT: [write subject here]
         confirmation = input("→ Send this email? (yes/no): ").strip().lower()
         print(f"[EMAIL] Confirmation: {confirmation}")
         
-        if "yes" in confirmation or "send" in confirmation or "y" in confirmation:
+        if confirmation in {"y", "yes", "send", "yes send", "send it"}:
             print("[EMAIL] Sending email...")
             success = send_email_direct(recipient_email, subject, body)
             if success:
