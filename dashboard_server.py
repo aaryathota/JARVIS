@@ -21,7 +21,7 @@ from event_tracker import event_tracker
 from workflow_manager import workflow_manager
 from discovery import load_channels
 from analytics import performance_summary
-from instagram_graph import exchange_code, login_url
+from instagram_graph import check_state, exchange_code, login_url, save_tokens
 
 class DashboardServer:
     def __init__(self, port=5000):
@@ -166,29 +166,14 @@ def instagram_callback():
     """Exchange Meta's OAuth code and save the local token without displaying it."""
     if request.args.get('error'):
         return f"Instagram login cancelled: {request.args.get('error_description', 'access denied')}", 400
+    if not check_state(request.args.get('state', '')):
+        return "Login link expired or not started from this PC. Open /instagram/login again.", 400
     code = request.args.get('code', '')
     if not code:
         return "Instagram did not return an authorization code.", 400
     try:
-        token_data = exchange_code(code)
-        env_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.env')
-        values = {
-            'INSTAGRAM_ACCESS_TOKEN': token_data.get('access_token', ''),
-            'INSTAGRAM_USER_ID': str(token_data.get('user_id', '')),
-        }
-        os.environ.update(values)
-        existing = {}
-        if os.path.exists(env_path):
-            with open(env_path, 'r', encoding='utf-8') as file:
-                for line in file:
-                    if '=' in line and not line.lstrip().startswith('#'):
-                        key, value = line.rstrip('\n').split('=', 1)
-                        existing[key] = value
-        existing.update(values)
-        with open(env_path, 'w', encoding='utf-8') as file:
-            for key, value in existing.items():
-                file.write(f"{key}={value}\n")
-        return "Instagram connected successfully. You can close this tab and restart JARVIS.", 200
+        save_tokens(exchange_code(code))          # updates .env in place (comments/other keys kept)
+        return "Instagram connected. JARVIS will now auto-publish queued Reels.", 200
     except Exception as error:
         print(f"[INSTAGRAM OAUTH] Callback failed: {error}")
         return "Instagram connection failed. Check the JARVIS terminal log.", 500
@@ -197,8 +182,10 @@ def instagram_callback():
 @app.route('/instagram/media/<path:filename>', methods=['GET'])
 def instagram_media(filename):
     """Serve a temporary clip to Meta during Reel processing."""
-    clips_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'clips')
-    return send_from_directory(clips_dir, filename, max_age=60)
+    from paths import INSTAGRAM_READY        # Reels live here (clips/ is emptied after upload)
+    if not filename.lower().endswith('.mp4'):
+        return "Not found", 404
+    return send_from_directory(INSTAGRAM_READY, filename, max_age=60)
 
 # ---------------- Shorts Studio (control the Shorts creator from the UI) ----------------
 import job_status

@@ -344,7 +344,7 @@ def create_and_upload_clips_from_video(video_url, num_clips=2, clip_duration=30,
                 if instagram_only and is_short:
                     from instagram_export import save_for_instagram
                     exported = save_for_instagram(clip_path, cap.get("title", ""), cap.get("description", ""),
-                                                  fmt, move=True)
+                                                  fmt, move=True, queue=True)
                     uploaded_clips.append(exported or clip_path)
                     detail = "Instagram-ready clip saved"
                 else:
@@ -387,7 +387,8 @@ def create_and_upload_clips_from_video(video_url, num_clips=2, clip_duration=30,
                 speak(f"Clip {i+1} uploaded successfully!")
                 if is_short:  # Reels copy (captions burned in) for Instagram publishing
                     from instagram_export import save_for_instagram
-                    save_for_instagram(clip_path, cap["title"], cap["description"], fmt)
+                    save_for_instagram(clip_path, cap["title"], cap["description"], fmt,
+                                       publish_at=publish_at, queue=True)
                 if DELETE_CLIPS_AFTER_UPLOAD:
                     delete_clip_after_upload(clip_path)
             else:

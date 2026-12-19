@@ -1,5 +1,6 @@
 """
-Instagram export - NO Instagram login, ever.
+Instagram export - NO Instagram password login, ever (auto-posting uses the official API:
+see instagram_publisher.py).
 
 Automated logins are the thing that gets Instagram accounts flagged or banned, so JARVIS no
 longer talks to Instagram at all. Instead, every Short that is made is also saved here:
@@ -32,7 +33,19 @@ def _for_instagram(text):
     return re.sub(r"[ \t]+\n", "\n", text).strip()
 
 
-def save_for_instagram(clip_path, title="", caption="", video_format="short", move=False):
+def instagram_caption(title, caption):
+    """Instagram-style caption: hook title, the clip description/credit, Reels hashtags."""
+    body = _for_instagram(caption)
+    body = re.sub(r"[ \t]*#\w+", "", body)                                  # hashtags are rebuilt below
+    body = re.sub(r"\n{3,}", "\n\n", re.sub(r"[ \t]+\n", "\n", body)).strip()
+    tags = re.findall(r"#(\w+)", _for_instagram(caption))
+    tags = [t for t in dict.fromkeys(t.lower() for t in tags) if t not in {"viral", "trending"}][:4]
+    hashtags = " ".join("#" + t for t in tags + ["reels", "reelsinstagram", "explore"])
+    return f"{_for_instagram(title)}\n\n{body}\n\nFollow for daily clips 🔔\n\n{hashtags}".strip()[:2200]
+
+
+def save_for_instagram(clip_path, title="", caption="", video_format="short", move=False,
+                       publish_at=None, queue=False):
     """
     Put a captioned clip (plus a caption text file) in the instagram_ready folder.
     Only vertical Shorts are exported - Reels are 9:16 - proper videos are skipped.
@@ -53,8 +66,19 @@ def save_for_instagram(clip_path, title="", caption="", video_format="short", mo
             dest = f"{base}_{n}.mp4"
             n += 1
         (shutil.move if move else shutil.copy2)(clip_path, dest)
+        text = instagram_caption(title, caption)
         with open(os.path.splitext(dest)[0] + ".txt", "w", encoding="utf-8") as f:
-            f.write(_for_instagram(title) + "\n\n" + _for_instagram(caption)[:2200] + "\n")
+            f.write(text + "\n")
+        if queue:      # auto-publish through the official Instagram API (instagram_publisher.py)
+            try:
+                from instagram_publisher import enabled, enqueue
+                if enabled():
+                    if not publish_at:
+                        from daily import publish_schedule
+                        publish_at = publish_schedule(1)[0]       # next peak window
+                    enqueue(dest, text, publish_at)
+            except Exception as e:
+                print(f"[INSTAGRAM READY] Could not queue for auto-posting: {e}")
         print(f"[INSTAGRAM READY] Saved captioned clip: {dest}  "
               f"(upload it yourself, then delete it)")
         return dest
