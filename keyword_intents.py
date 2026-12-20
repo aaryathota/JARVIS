@@ -30,7 +30,9 @@ def _strip(text, words):
 #                "" = empty, or a callable(cmd_lower) -> target
 RULES = [
     # --- content automation first: these commands often contain words like "latest"/"send"/"upload"
-    ("daily_clips", ["run daily clips", "daily clips", "daily batch", "daily workflow"], "command"),
+    ("daily_clips", ["run daily clips", "daily clips", "daily batch", "daily workflow", "youtube workflow",
+                     "shorts workflow", "upload workflow", "start upload videos", "start uploading videos",
+                     "start uploading", "start uploads", "start the uploads", "start upload"], "command"),
     ("channel_management", ["add channel", "remove channel", "enable channel", "disable channel"], "command"),
     ("youtube_shorts", ["shorts", "youtube shorts", "make clips", "create clips", "clip this",
                         "clip a video", "proper video", "proper videos"], "command"),
@@ -82,6 +84,24 @@ def is_stop_command(command):
     c = re.sub(r"\b(please|now|jarvis,?)\b", " ", (command or "").lower())
     c = re.sub(r"[^a-z ]", "", re.sub(r"\s+", " ", c)).strip()
     return c in STOP_PHRASES or (command or "").lower().strip() in STOP_PHRASES
+
+
+_NUMBER_WORDS = {"one": 1, "a": 1, "single": 1, "two": 2, "to": 2, "too": 2, "couple": 2, "three": 3,
+                 "four": 4, "for": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+
+
+def video_count(command, maximum=10):
+    """Number of videos asked for in a command, or None.
+    'start today's youtube workflow with 3 videos' -> 3, '... with five shorts' -> 5."""
+    c = (command or "").lower()
+    m = re.search(r"\b(\d{1,2})\s*(?:videos?|shorts?|clips?|uploads?)\b", c) or \
+        re.search(r"\bwith\s+(\d{1,2})\b", c)
+    if not m:
+        m = re.search(r"\b(" + "|".join(_NUMBER_WORDS) + r")\s+(?:videos?|shorts?|clips?|uploads?)\b", c)
+        if m:
+            return max(1, min(_NUMBER_WORDS[m.group(1)], maximum))
+        return None
+    return max(1, min(int(m.group(1)), maximum))
 
 
 def detect(command):

@@ -161,16 +161,19 @@ Rules:
 - The title must accurately reflect what is in the clip. Do not invent events,
   quotes or claims. Curiosity and emotion are good; lying is not.
 - Title candidates: write exactly 5 options, each under {title_limit} characters, specific
-    to the clip, strong hook, 1 emoji at most, and no hashtags. Never invent
+    to the clip, 1 emoji at most, and no hashtags. Use proven patterns: open a curiosity
+    loop ("He didn't expect THIS..."), name the creator when they are famous, put the
+    most surprising detail first, use a number or a strong verb. Never invent
     events, quotes, people or claims.
+- best_index: the 0-based index of the title most likely to get clicked.
 - hook: 1-2 punchy sentences for the description that tease the clip.
-- hashtags: exactly 1 to 3 specific lowercase hashtags (no # symbol, no
-    spaces) about the clip's topic or the person speaking. {generic_rule}
+- hashtags: exactly 3 specific lowercase hashtags (no # symbol, no spaces): the creator
+    (e.g. "mrbeast"), the topic, and the niche or game. {generic_rule}
 - pinned_comment: one natural question that invites replies without bait.
 
 Reply with ONLY valid JSON, no other text:
-{{"titles": ["...", "...", "...", "...", "..."], "best_index": 1,
-"hook": "...", "hashtags": ["...", "..."], "pinned_comment": "..."}}"""
+{{"titles": ["...", "...", "...", "...", "..."], "best_index": 0,
+"hook": "...", "hashtags": ["...", "...", "..."], "pinned_comment": "..."}}"""
 
     try:
         data = _parse_json(_ask_groq(prompt))
@@ -183,20 +186,26 @@ Reply with ONLY valid JSON, no other text:
     titles = data.get("titles") or ([data["title"]] if data.get("title") else [])
 
     max_title = MAX_TITLE if is_short else 100
-    tags = list(CORE_HASHTAGS) if is_short else []
-    max_tags = len(CORE_HASHTAGS) + 3 if is_short else 5
-    for t in data.get("hashtags", []):
+    # Specific tags FIRST: YouTube shows the first 3 description hashtags above the title,
+    # so they should be the creator/topic, not generic #viral.
+    specific = []
+    for t in list(data.get("hashtags", [])) + [channel]:
         t = _clean_tag(t)
-        if t and t not in tags and len(tags) < max_tags:
-            tags.append(t)
+        if t and t not in specific and t not in CORE_HASHTAGS and len(specific) < 4:
+            specific.append(t)
+    tags = specific + (list(CORE_HASHTAGS) if is_short else [])
 
-    base_title = _pick_title(titles, source_title, max_title)
-    title = base_title
-    if is_short and len(base_title) + len(" #Shorts") <= max_title:
-        title = f"{base_title} #Shorts"
-    title = title[:max_title]
+    # The model's own best pick when valid; "#Shorts" is not needed in the title
+    # (vertical clips under 3 minutes are Shorts automatically) and wastes title space.
+    try:
+        best = int(data.get("best_index", -1))
+    except (TypeError, ValueError):
+        best = -1
+    picks = [titles[best]] if 0 <= best < len(titles) else titles
+    title = _pick_title(picks, source_title, max_title)[:max_title]
 
-    hashtag_line = " ".join("#" + t for t in tags[:10 if is_short else 3])
+    shown = specific[:3] + (["shorts"] if is_short else [])
+    hashtag_line = " ".join("#" + t for t in shown)
     credit = f'Clip from "{source_title}" by {channel}\nOriginal video: {source_url}'
     description = f"{data.get('hook', '').strip()}\n\n{credit}\n\n{hashtag_line}".strip()
 

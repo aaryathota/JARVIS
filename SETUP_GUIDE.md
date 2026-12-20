@@ -265,30 +265,21 @@ This project is provided as-is for personal use and learning purposes.
 
 ---
 
-## Daily automation (YouTube Shorts at peak times)
+## YouTube workflow (voice command)
 
-What runs every day (`python daily.py`, scheduled by Task Scheduler):
-1. Reads today's YouTube **trending** chart (`TRENDING_REGIONS`, default `IN,US`). Trending videos from
-   your enabled channels rank higher; trending creators you have not enabled are added to
-   `channels.json` as **suggestions** (disabled).
-2. Finds the newest videos (last 48 h) from channels with `"clipping_permitted": true`, ranked by
-   views per hour, max 2 per channel, skipping videos already clipped.
+Say **"Jarvis, start today's YouTube workflow with 3 videos"** (also: "start uploading videos with five
+shorts", "start upload videos"). No number = JARVIS asks. JARVIS then:
+1. Signs in to YouTube if needed (opens Google's page while you're at the PC).
+2. Reads today's trending chart (`TRENDING_REGIONS`, default `IN,US`) and the newest videos (48 h) from
+   channels with `"clipping_permitted": true`, ranked by views per hour; trending ones rank higher.
 3. Picks the best moment (most-replayed heatmap + transcript + AI), renders 9:16 with word-by-word
-   captions and a hook title card, writes the title/description/tags with AI.
-4. Uploads each Short as private with a scheduled publish time spread over
-   `DAILY_PUBLISH_WINDOWS` (default `12:00,15:00,18:00,20:00,22:00`); YouTube makes it public then.
-5. Queues a Reels copy for Instagram at the same time.
+   captions and a hook card, writes the title, description and hashtags with AI.
+4. Uploads each Short as private, scheduled for the next peak slots in `DAILY_PUBLISH_WINDOWS`
+   (default `12:00,15:00,18:00,20:00,22:00`); YouTube makes it public at that time.
 
-Setup:
-```powershell
-python youtube_uploader.py                     # sign in to YouTube once (scheduled runs can't open a browser)
-python daily.py --dry-run --limit 1            # test: makes a clip in clips/, uploads nothing
-python discovery.py suggestions                # trending creators waiting for approval
-python discovery.py enable <channel_id>        # allow a creator (only ones you may clip)
-powershell -ExecutionPolicy Bypass -File setup_daily_task.ps1 -RunAt 07:00
-```
-Logs: `logs/daily.log`. Settings in `.env`: `DAILY_CLIP_LIMIT`, `DAILY_PUBLISH_WINDOWS`,
-`TRENDING_REGIONS`, `TRENDING_SCAN=false` to turn the trending scan off.
+Nothing runs on its own. Test without uploading: `python daily.py --dry-run --limit 1`.
+Approve trending creators: `python discovery.py suggestions`, then `python discovery.py enable <channel_id>`.
+(Optional: `setup_daily_task.ps1` can still schedule a daily unattended run.)
 
 **Note:** YouTube keeps uploads from *unverified* Google Cloud API projects private. If your Shorts
 stay private, submit the project for the YouTube API audit (Google Cloud console -> YouTube Data API).
