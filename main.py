@@ -899,14 +899,41 @@ def execute(command):
 
     if intent == "daily_clips":
         try:
-            from daily import run_daily_clips
+            # "start today's youtube workflow with 3 videos": trending scan -> clip -> captions ->
+            # uploads scheduled at the next peak times (not published instantly)
+            from datetime import datetime
+            from daily import run_daily_clips, publish_schedule, _acquire_lock, _release_lock
+            from keyword_intents import video_count
             from video_format import resolve as resolve_format, from_command, spec as format_spec
             fmt = resolve_format(from_command(command) or _current_route.get("video_format"))
             minutes = choose_video_minutes(command) if fmt == "video" else None
-            count = ask_daily_clip_count()
-            speak(f"Starting today's batch of {format_spec(fmt)['label']} with {count} clips. I will handle the rest automatically.")
-            threading.Thread(target=run_daily_clips, kwargs={"limit": count, "video_format": fmt,
-                                                             "video_minutes": minutes}, daemon=True).start()
+            count = video_count(command) or ask_daily_clip_count(default=3)
+
+            # Sign in NOW, while you're at the PC (opens Google's sign-in page only if needed)
+            from youtube_uploader import YouTubeUploader
+            if not YouTubeUploader(interactive=True).youtube:
+                speak("I couldn't sign in to YouTube, so I won't start the uploads.")
+                return
+            if not _acquire_lock():
+                speak("Today's YouTube workflow is already running.")
+                return
+
+            first = datetime.fromisoformat(publish_schedule(count)[0])
+            when = first.strftime("%I:%M %p").lstrip("0")
+            day = "today" if first.date() == datetime.now().date() else "tomorrow"
+            speak(f"Starting today's YouTube workflow with {count} {format_spec(fmt)['label']}. "
+                  f"I'll find the most popular new videos, clip them, and schedule them for peak times, "
+                  f"starting {day} at {when}.")
+
+            def _workflow():
+                try:
+                    results = run_daily_clips(limit=count, video_format=fmt, video_minutes=minutes)
+                    speak(f"YouTube workflow finished: {len(results)} videos processed. Details are in logs slash jarvis dot log."
+                          if results else "YouTube workflow finished, but no videos were scheduled. Check the log.")
+                finally:
+                    _release_lock()
+
+            threading.Thread(target=_workflow, daemon=True).start()
         except Exception as error:
             print(f"[DAILY CLIPS ERROR] {error}")
             speak("I could not start the daily clips batch.")
