@@ -168,7 +168,7 @@ On Windows, run `install_hotkey.bat` once to add a desktop shortcut. After that,
 ├── ai.py                  # AI intent detection (Groq)
 ├── actions.py             # Command handlers
 ├── conversation_memory.py # Context & history tracking
-├── instagram_uploader.py  # Instagram automation
+├── instagram_publisher.py # Instagram Reels (official API)
 ├── youtube_uploader.py    # YouTube automation
 ├── calendar_manager.py    # Calendar management
 ├── todo_manager.py        # Task management

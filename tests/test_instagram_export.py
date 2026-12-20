@@ -31,19 +31,3 @@ def test_proper_videos_and_missing_files_are_skipped_without_errors(tmp_path, mo
     assert ie.save_for_instagram(str(clip), "t", "c", "video") is None      # horizontal -> no Reel
     assert ie.save_for_instagram(str(tmp_path / "nope.mp4"), "t", "c", "short") is None
     assert not (tmp_path / "ready").exists()
-
-
-def test_instagram_login_is_never_attempted(monkeypatch):
-    import instagram_uploader as iu
-    calls = []
-
-    class FakeClient:
-        def login(self, *a, **k):
-            calls.append("login")
-
-    monkeypatch.setattr(iu, "Client", FakeClient)
-    monkeypatch.setenv("INSTAGRAM_USERNAME", "someone")
-    monkeypatch.setenv("INSTAGRAM_PASSWORD", "secret")
-    up = iu.InstagramUploader()
-    assert calls == [] and up.is_authenticated is False
-    assert up.authenticate() is False and calls == []
