@@ -87,6 +87,9 @@ if __name__ == "__main__":
     parser.add_argument("--status", action="store_true")
     args = parser.parse_args()
     os.chdir(os.path.dirname(os.path.abspath(__file__)))
+    os.environ.setdefault("JARVIS_SILENT", "1")
+    from log_setup import setup_logging
+    setup_logging("comments")                   # logs/comments.log (Task Scheduler has no console)
     if args.status:
         print(f"[COMMENTS] {queue_status()}")
     else:
