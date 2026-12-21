@@ -238,8 +238,15 @@ class YouTubeUploader:
             # Add to playlist if specified
             if playlist_id and video_id:
                 self.add_to_playlist(playlist_id, video_id)
-            if pinned_comment and video_id and COMMENT_SCOPE in set(self.credentials.scopes or []):
-                self.post_pinned_comment(video_id, pinned_comment)
+            if pinned_comment and video_id:
+                if publish_at:
+                    # Scheduled = private until publish time, and YouTube rejects comments on
+                    # private videos (403). comment_poster.py posts it once the Short is public.
+                    from db import queue_comment
+                    queue_comment(video_id, pinned_comment, publish_at)
+                    say(f"[YOUTUBE] Comment queued - posts after the Short goes public at {publish_at}")
+                elif COMMENT_SCOPE in set(self.credentials.scopes or []):
+                    self.post_pinned_comment(video_id, pinned_comment)
             
             return video_id
         
@@ -283,6 +290,14 @@ class YouTubeUploader:
             say(f"[YOUTUBE COMMENT] Could not post comment: {error}")
             return False
     
+    def is_public(self, video_id):
+        """True once a (scheduled) video is public. Costs 1 quota unit."""
+        response = self.youtube.videos().list(part="status", id=video_id).execute()
+        items = response.get("items", [])
+        if not items:
+            return None                     # deleted, or not visible to this account
+        return items[0]["status"].get("privacyStatus") == "public"
+
     def add_to_playlist(self, playlist_id, video_id):
         """Add video to a YouTube playlist"""
         try:
