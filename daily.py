@@ -164,6 +164,8 @@ def main() -> None:
     parser.add_argument("--format", choices=["short", "video"], default=None,
                         help="Shorts (vertical) or proper videos (horizontal); default from settings.json")
     parser.add_argument("--speak", action="store_true", help="Talk out loud (default: silent)")
+    parser.add_argument("--plan", action="store_true",
+                        help="Follow the 30-day clipping plan (plan.json): one lane Short per day at 7:30 PM")
     args = parser.parse_args()
 
     os.chdir(HERE)
@@ -177,7 +179,11 @@ def main() -> None:
     if not _acquire_lock():
         return
     try:
-        run_daily_clips(limit=args.limit, dry_run=args.dry_run or args.review, video_format=args.format)
+        if args.plan:
+            from clip_plan import run_plan_day
+            run_plan_day(dry_run=args.dry_run or args.review)
+        else:
+            run_daily_clips(limit=args.limit, dry_run=args.dry_run or args.review, video_format=args.format)
     finally:
         _release_lock()
 

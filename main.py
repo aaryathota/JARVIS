@@ -415,6 +415,18 @@ def get_ai_intent(command):
     """Understand the command with AI. If the AI is unavailable, fall back to the
     old keyword matcher so every existing feature keeps working."""
     global _current_route
+    # Exact YouTube-workflow / 30-day-plan phrases always win: the AI router otherwise maps
+    # "start today's youtube workflow" to the generic 'workflow' list.
+    try:
+        from keyword_intents import detect
+        pinned = detect(command)
+        if pinned["intent"] in ("daily_clips", "channel_management"):
+            _current_route = {"intent": pinned["intent"], "open_browser": False,
+                              "quick_reply": "", "source": "keywords"}
+            print(f"[INTENT] Keyword phrase -> {pinned['intent']}")
+            return pinned
+    except Exception:
+        pass
     result = intent_router.route(command) if ROUTER_AVAILABLE else None
     if result:
         _current_route = result
@@ -907,6 +919,38 @@ def execute(command):
             from video_format import resolve as resolve_format, from_command, spec as format_spec
             fmt = resolve_format(from_command(command) or _current_route.get("video_format"))
             minutes = choose_video_minutes(command) if fmt == "video" else None
+            import clip_plan
+            if "plan" in command.lower() and not clip_plan.active():
+                plan = clip_plan.load_plan()
+                day = clip_plan.day_number(plan)
+                speak(f"The 30-day plan starts on {plan['start']}. I'll post the first Short then."
+                      if day < 1 else "The 30-day plan has finished. The day 31 review is in the reports folder.")
+                return
+            if clip_plan.active():
+                # The 30-day plan owns the channel: one JasonTheWeen/Emily Short a day at 7:30 PM
+                plan = clip_plan.load_plan()
+                if clip_plan.posted_on(datetime.now().date()):
+                    speak(f"Day {clip_plan.day_number(plan)} of {plan['days']} of the 30-day plan is already done, "
+                      f"{len(clip_plan._posts())} Shorts posted so far. "
+                          "The plan posts one Short a day, so I won't add more.")
+                    return
+                if not _acquire_lock():
+                    speak("Today's plan run is already in progress.")
+                    return
+                posted = len(clip_plan._posts())
+                speak(f"Running day {clip_plan.day_number(plan)} of {plan['days']} of the 30-day plan. "
+                      f"{posted} plan Shorts posted so far. Today's Short is a JasonTheWeen clip, "
+                      "scheduled for 7:30 PM.")
+
+                def _plan_day():
+                    try:
+                        done = clip_plan.run_plan_day()
+                        speak("Today's plan Short is scheduled." if done else "No plan Short was made today. Check the log.")
+                    finally:
+                        _release_lock()
+
+                threading.Thread(target=_plan_day, daemon=True).start()
+                return
             count = video_count(command) or ask_daily_clip_count(default=3)
 
             # Sign in NOW, while you're at the PC (opens Google's sign-in page only if needed)

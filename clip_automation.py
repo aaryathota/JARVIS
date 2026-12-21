@@ -78,7 +78,8 @@ def fetch_subtitles(video_url, video_id):
     ensure_dirs(DOWNLOADS)
     pattern = glob.escape(os.path.join(DOWNLOADS, f"source_{video_id}")) + "*.json3"
     for lang in ("en", "en-orig"):
-        for attempt in (1, 2):
+        waits = (5, 30, 90)                 # YouTube's subtitle rate limit usually clears within minutes
+        for attempt in range(1, len(waits) + 2):
             opts = {
                 "skip_download": True, "noplaylist": True,
                 "writeautomaticsub": True, "writesubtitles": True,
@@ -92,9 +93,10 @@ def fetch_subtitles(video_url, video_id):
             except Exception as e:
                 msg = str(e)
                 if "429" in msg:
-                    if attempt == 1:
-                        print("[CLIP AUTOMATION] YouTube rate-limited the subtitle request, retrying in 5s...")
-                        time.sleep(5)
+                    if attempt <= len(waits):
+                        wait = waits[attempt - 1]
+                        print(f"[CLIP AUTOMATION] YouTube rate-limited the subtitle request, retrying in {wait}s...")
+                        time.sleep(wait)
                         continue
                     print("[CLIP AUTOMATION] Subtitles still rate-limited - continuing without them")
                     return False
@@ -104,6 +106,51 @@ def fetch_subtitles(video_url, video_id):
                 return True
             break
     return False
+
+
+def _whisper_window_transcript(video_url, video_id, duration, window=720):
+    """Subtitles blocked (YouTube 429)? Download ~12 min of AUDIO only (a few MB), transcribe it with
+    Whisper and save it as source_<id>.en.json3 so the picker can still find the real payoff moment.
+    Returns True when a transcript was written. Never raises."""
+    import json as _json
+    import yt_dlp
+    from yt_dlp.utils import download_range_func
+    try:
+        from caption_burner import transcribe_words
+        ensure_dirs(DOWNLOADS)
+        start = max(0.0, min(duration * 0.2, duration - window))      # skip the intro
+        end = min(duration, start + window)
+        prefix = os.path.join(DOWNLOADS, f"audio_{video_id}")
+        opts = {"format": "bestaudio[ext=m4a]/bestaudio", "noplaylist": True, "quiet": True,
+                "no_warnings": True, "outtmpl": prefix + ".%(ext)s",
+                "download_ranges": download_range_func(None, [(start, end)]), **_ffmpeg_opts()}
+        print(f"[CLIP AUTOMATION] No subtitles - transcribing {start/60:.0f}-{end/60:.0f} min of audio with Whisper")
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            ydl.download([video_url])
+        files = glob.glob(glob.escape(prefix) + "*")
+        if not files:
+            return False
+        audio = max(files, key=os.path.getmtime)
+        try:
+            words = transcribe_words(audio)
+        finally:
+            for f in files:
+                _remove(f)
+        if not words:
+            return False
+        events = []
+        for i in range(0, len(words), 8):                 # ~8 words per subtitle event
+            group = words[i:i + 8]
+            t0, t1 = start + group[0]["start"], start + group[-1]["end"]
+            events.append({"tStartMs": int(t0 * 1000), "dDurationMs": int(max(0.1, t1 - t0) * 1000),
+                           "segs": [{"utf8": " ".join(w["word"] for w in group)}]})
+        with open(os.path.join(DOWNLOADS, f"source_{video_id}.en.json3"), "w", encoding="utf-8") as f:
+            _json.dump({"events": events}, f)
+        print(f"[CLIP AUTOMATION] Whisper transcript ready ({len(words)} words)")
+        return True
+    except Exception as error:
+        print(f"[CLIP AUTOMATION] Whisper fallback failed: {type(error).__name__}: {str(error)[:120]}")
+        return False
 
 
 def download_segment(video_url, video_id, index, start, end):
@@ -162,7 +209,20 @@ def _random_moments(have, needed, duration, clip_len):
     return out
 
 
-def _render(segment, length, is_short, hook_text, captions=True):
+def _plan_hook_writer(style):
+    """When the picker had no transcript: write the 3-5 word hook card from the clip's own words."""
+    def write(words_text):
+        from caption_generator import _ask_groq, _parse_json, clean_profanity
+        data = _parse_json(_ask_groq(
+            "Write the on-screen hook for a YouTube Short: 3-5 words, curiosity, TRUE to what is said, "
+            "no swear words, no hashtags. Reply ONLY JSON {\"hook\": \"...\"}.\n"
+            f"WORDS IN THE CLIP: {words_text[:1500]}"))
+        words = str(data.get("hook", "")).split()[:style.get("hook_max_words", 5)]
+        return clean_profanity(" ".join(words))
+    return write
+
+
+def _render(segment, length, is_short, hook_text, captions=True, end_text="", hook_fn=None):
     """Render the final clip in ONE ffmpeg pass: reframe + captions + hook card."""
     from video_clipper import create_video_clip, _settings
     tmp = tempfile.mkdtemp(prefix="jarvis_render_")
@@ -177,7 +237,9 @@ def _render(segment, length, is_short, hook_text, captions=True):
                 sw, sh = _probe_size(segment) or (1920, 1080)
                 w = min(1920, sw)
                 h = int(round(sh * w / sw / 2) * 2)
-            ass = make_ass(segment, tmp, w, h, hook_text=hook_text if is_short else "")
+            ass = make_ass(segment, tmp, w, h, hook_text=hook_text if is_short else "",
+                           end_text=end_text if is_short else "", duration=length,
+                           hook_fn=hook_fn if is_short else None)
         clip = create_video_clip(input_video=segment, start_time=0, duration=length,
                                  vertical=is_short, ass_path=ass)
         if not clip and ass:   # captions broke the encode (font/libass issue): render without them
@@ -193,13 +255,15 @@ def create_and_upload_clips_from_video(video_url, num_clips=2, clip_duration=30,
                                        upload=True, publish_times=None, niche="entertainment",
                                        manage_job_status=True, status_index=None, video_format=None,
                                        instagram_only=False, video_minutes=None, unattended=False,
-                                       source=None):
+                                       source=None, style=None):
     """
     Create clips from a YouTube video and upload them (YouTube Shorts by default).
     Only each clip's time range is downloaded (not the whole video).
 
     unattended=True (daily runs): never open a browser login window.
     source: optional discovery Candidate (kept for callers; credit comes from the video itself).
+    style: optional rules from the 30-day plan (clip_plan.py): min/max_seconds, picker_guidance,
+           end_prompt, title_guidance, hashtags.
 
     Returns: list of uploaded video IDs (or saved file paths when not uploading)
     """
@@ -215,6 +279,9 @@ def create_and_upload_clips_from_video(video_url, num_clips=2, clip_duration=30,
         is_short = fmt == "short"
         if not is_short and video_minutes:
             clip_duration = fspec["clip_seconds"]       # the length you asked for
+        if style:                                       # 30-day plan: cut at the payoff, 18-35 s
+            fspec = dict(fspec, min_seconds=style["min_seconds"], max_seconds=style["max_seconds"])
+            clip_duration = style.get("clip_seconds", clip_duration)
 
         print(f"[CLIP AUTOMATION] Processing YouTube video for {fspec['label']}...")
         if manage_job_status and not job_status.is_running():
@@ -255,7 +322,8 @@ def create_and_upload_clips_from_video(video_url, num_clips=2, clip_duration=30,
         db.ensure_source(video_id, source_info["url"], source_info["title"], source_info["channel"],
                          video_duration)
         if not fetch_subtitles(video_url, video_id):
-            print("[CLIP AUTOMATION] Continuing without a transcript")
+            if not (video_duration > 180 and _whisper_window_transcript(video_url, video_id, video_duration)):
+                print("[CLIP AUTOMATION] Continuing without a transcript")
         subtitle_anchor = os.path.join(DOWNLOADS, f"source_{video_id}.mp4")   # subs: source_<id>.en.json3
         print(f"[CLIP AUTOMATION] Video duration: {video_duration:.0f} seconds")
         speak(f"Creating {num_clips} clips. I will only download the parts I need.")
@@ -281,7 +349,8 @@ def create_and_upload_clips_from_video(video_url, num_clips=2, clip_duration=30,
                 print("[SMART] Looking for the most viral moments...")
                 picked = pick_viral_moments(info, subtitle_anchor, video_duration, num_clips + 2,
                                             clip_duration, min_len=fspec["min_seconds"],
-                                            max_len=fspec["max_seconds"], kind=fspec["label"])
+                                            max_len=fspec["max_seconds"], kind=fspec["label"],
+                                            guidance=(style or {}).get("picker_guidance", ""))
                 moments = [m for m in picked if not db.clip_overlaps(video_id, m["start"], m["end"])][:num_clips]
                 for m in moments:
                     print(f"[SMART] {m['start']:.0f}-{m['end']:.0f}s score {m['score']}: {m['reason']}")
@@ -314,7 +383,16 @@ def create_and_upload_clips_from_video(video_url, num_clips=2, clip_duration=30,
                     continue
                 job_status.clip(status_number, status="cutting",
                                 detail="Rendering vertical Short + captions" if is_short else "Rendering video + captions")
-                clip_path = _render(segment, length, is_short, moment.get("hook_text", ""))
+                hook_text, end_text = moment.get("hook_text", ""), ""
+                if style:
+                    from caption_generator import clean_profanity
+                    hook_text = clean_profanity(" ".join(hook_text.split()[:style.get("hook_max_words", 5)]))
+                    end_text = clean_profanity(moment.get("end_prompt") or style.get("end_prompt", ""))
+                    if end_text and not end_text.endswith("↓"):
+                        end_text += " ↓"
+                    moment["hook_text"] = hook_text
+                hook_fn = _plan_hook_writer(style) if (style and not hook_text) else None
+                clip_path = _render(segment, length, is_short, hook_text, end_text=end_text, hook_fn=hook_fn)
             except Exception as e:
                 print(f"[CLIPS] Clip {i+1} failed: {type(e).__name__}: {e}")
             finally:
@@ -334,7 +412,8 @@ def create_and_upload_clips_from_video(video_url, num_clips=2, clip_duration=30,
                 transcript = get_clip_transcript(subtitle_anchor, start_time, end_time)
                 cap = generate_caption(source_info["title"], source_info["description"],
                                        source_info["channel"], source_info["url"], transcript, i + 1,
-                                       moment_note=moment.get("reason", ""), niche=niche, video_format=fmt)
+                                       moment_note=moment.get("reason", ""), niche=niche, video_format=fmt,
+                                       style=style)
             except Exception as e:
                 print(f"[CAPTIONS] Caption generation failed: {e}")
                 cap = {"title": source_info["title"][:60], "description": f"Clip from {source_info['url']}",

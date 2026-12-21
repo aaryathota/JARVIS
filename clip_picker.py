@@ -160,7 +160,7 @@ def _clamp(start, end, min_len, max_len, duration=None):
     return start, end
 
 
-def _ai_rank(candidates, n, title, min_len=20, max_len=45, duration=None, kind="YouTube Shorts"):
+def _ai_rank(candidates, n, title, min_len=20, max_len=45, duration=None, kind="YouTube Shorts", guidance=""):
     """Ask the LLM to choose the n best self-contained moments from numbered candidates."""
     lines = "\n".join(f"{i}. [{c['start']:.0f}s] {c['text'][:400]}" for i, c in enumerate(candidates, 1))
     prompt = f"""You pick moments from a video to cut into {kind}.
@@ -170,12 +170,14 @@ Each candidate below starts at the given second. Choose the {n} BEST moments: se
 a story payoff or a useful insight. Avoid ads, intros, outros and "subscribe" talk.
 Each clip must be {min_len}-{max_len} seconds long. hook_text = max 6 words shown on screen
 in the first 2 seconds; it must be TRUE to the clip (no invented claims).
+end_prompt = a short question (max 5 words) shown at the end to get comments, e.g. "Who was wrong here?".
+{guidance}
 
 CANDIDATES:
 {lines}
 
 Reply with ONLY JSON:
-{{"picks": [{{"id": 1, "start": 0, "end": 30, "hook_text": "...", "score": 1-10, "reason": "..."}}]}}"""
+{{"picks": [{{"id": 1, "start": 0, "end": 30, "hook_text": "...", "end_prompt": "...", "score": 1-10, "reason": "..."}}]}}"""
     raw = _ask_groq(prompt)
     text = re.sub(r"```(?:json)?", "", raw or "").strip()
     m = re.search(r"\{.*\}", text, re.S)
@@ -193,7 +195,8 @@ Reply with ONLY JSON:
             out.append({"start": start, "end": end,
                         "score": float(p.get("score", 5)) + (base or {}).get("score", 0) * 0.1,
                         "reason": str(p.get("reason", "AI pick"))[:200],
-                        "hook_text": str(p.get("hook_text", "")).strip()[:60]})
+                        "hook_text": str(p.get("hook_text", "")).strip()[:60],
+                        "end_prompt": str(p.get("end_prompt", "")).strip()[:40]})
         except (TypeError, ValueError, KeyError):
             continue
     return out
@@ -203,7 +206,7 @@ Reply with ONLY JSON:
 # Public API
 # --------------------------------------------------------------------------
 def pick_viral_moments(info, subtitle_anchor, video_duration, num_clips, clip_seconds,
-                       min_len=20, max_len=45, kind="YouTube Shorts"):
+                       min_len=20, max_len=45, kind="YouTube Shorts", guidance=""):
     duration = float(video_duration or 0)
     clip_seconds = max(min_len, min(max_len, clip_seconds))
     heatmap = (info or {}).get("heatmaps") or []
@@ -236,7 +239,7 @@ def pick_viral_moments(info, subtitle_anchor, video_duration, num_clips, clip_se
     picks = []
     if units:
         try:
-            picks = _ai_rank(shortlist, num_clips, title, min_len, max_len, duration, kind)
+            picks = _ai_rank(shortlist, num_clips, title, min_len, max_len, duration, kind, guidance)
             say(f"[PICKER] AI ranked {len(picks)} moments")
         except Exception as e:
             say(f"[PICKER] AI ranking unavailable ({type(e).__name__}: {str(e)[:80]}) - using scores")

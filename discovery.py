@@ -168,13 +168,15 @@ def _service(api_key: str | None = None):
 
 def discover_candidates(limit: int = 10, db_path: str | None = None,
                         channels_path: str = CHANNELS_FILE,
-                        service: Any | None = None, trending: dict | None = None) -> list[Candidate]:
+                        service: Any | None = None, trending: dict | None = None,
+                        only_channel_ids: set | None = None) -> list[Candidate]:
     """Fetch and rank permitted videos from the last 48 hours.
     trending: {video_id: rank} from trending_video_ids() - those videos get a score boost."""
     init_db(db_path)
     trending = trending or {}
     permitted_channels = [channel for channel in load_channels(channels_path)
-                          if channel.clipping_permitted]
+                          if channel.clipping_permitted
+                          and (not only_channel_ids or channel.channel_id in only_channel_ids)]
     if not permitted_channels:
         return []
     youtube = service or _service()

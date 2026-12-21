@@ -101,6 +101,20 @@ def _parse_json(text):
 # --------------------------------------------------------------------------
 # Public API
 # --------------------------------------------------------------------------
+_PROFANITY = ["fuck", "shit", "bitch", "cunt", "dick", "pussy", "nigg", "fag", "retard", "whore", "slut",
+              "asshole", "bastard", "motherf"]
+
+
+def clean_profanity(text):
+    """Mask swear words (plan rule: no profanity in titles or the first frame)."""
+    import re as _re
+    def mask(m):
+        w = m.group(0)
+        return w[0] + "*" * (len(w) - 1)
+    pattern = r"\b\w*(?:" + "|".join(_PROFANITY) + r")\w*\b"
+    return _re.sub(pattern, mask, str(text or ""), flags=_re.I).strip()
+
+
 def _clean_tag(t):
     return re.sub(r"[^a-z0-9]", "", str(t).lower().lstrip("#"))
 
@@ -136,7 +150,7 @@ def _pick_title(titles, source_title, max_len=None):
 
 def generate_caption(source_title, source_description, channel, source_url,
                      transcript, clip_number, moment_note="", niche="entertainment",
-                     video_format="short"):
+                     video_format="short", style=None):
     """
     Returns dict: title, description, tags  (ready for uploader.upload_video)
     video_format: "short" (#Shorts title + tags) or "video" (proper video, no Shorts tags)
@@ -170,6 +184,7 @@ Rules:
 - hashtags: exactly 3 specific lowercase hashtags (no # symbol, no spaces): the creator
     (e.g. "mrbeast"), the topic, and the niche or game. {generic_rule}
 - pinned_comment: one natural question that invites replies without bait.
+{(style or {}).get("title_guidance", "")}
 
 Reply with ONLY valid JSON, no other text:
 {{"titles": ["...", "...", "...", "...", "..."], "best_index": 0,
@@ -205,6 +220,10 @@ Reply with ONLY valid JSON, no other text:
     title = _pick_title(picks, source_title, max_title)[:max_title]
 
     shown = specific[:3] + (["shorts"] if is_short else [])
+    if style and style.get("hashtags"):                 # plan: max 3 fixed, relevant hashtags
+        shown = [_clean_tag(t) for t in style["hashtags"]][:3]
+        tags = list(dict.fromkeys(shown + specific + tags))
+        title = clean_profanity(title)
     hashtag_line = " ".join("#" + t for t in shown)
     credit = f'Clip from "{source_title}" by {channel}\nOriginal video: {source_url}'
     description = f"{data.get('hook', '').strip()}\n\n{credit}\n\n{hashtag_line}".strip()

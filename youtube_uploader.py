@@ -26,7 +26,8 @@ _TOKEN_FILE = os.path.join(_HERE, "token.json")
 # (with only youtube.upload every comment failed with 403 and still used quota).
 UPLOAD_SCOPE = "https://www.googleapis.com/auth/youtube.upload"
 COMMENT_SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl"
-SCOPES = [UPLOAD_SCOPE, COMMENT_SCOPE]
+ANALYTICS_SCOPE = "https://www.googleapis.com/auth/yt-analytics.readonly"   # weekly plan report (Shorts-feed %)
+SCOPES = [UPLOAD_SCOPE, COMMENT_SCOPE, ANALYTICS_SCOPE]
 COMMENT_QUOTA_UNITS = 50
 
 class YouTubeUploader:
