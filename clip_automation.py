@@ -124,7 +124,8 @@ def _whisper_window_transcript(video_url, video_id, duration, window=720):
         opts = {"format": "bestaudio[ext=m4a]/bestaudio", "noplaylist": True, "quiet": True,
                 "no_warnings": True, "outtmpl": prefix + ".%(ext)s",
                 "download_ranges": download_range_func(None, [(start, end)]), **_ffmpeg_opts()}
-        print(f"[CLIP AUTOMATION] No subtitles - transcribing {start/60:.0f}-{end/60:.0f} min of audio with Whisper")
+        print(f"[CLIP AUTOMATION] No subtitles - reading minutes {start/60:.0f}-{end/60:.0f} of the stream "
+              "(audio only) to FIND the best moment; the Short itself is still cut to the clip length")
         with yt_dlp.YoutubeDL(opts) as ydl:
             ydl.download([video_url])
         files = glob.glob(glob.escape(prefix) + "*")
