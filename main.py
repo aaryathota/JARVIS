@@ -2056,6 +2056,39 @@ def execute(command):
 # -----------------------
 threading.Thread(target=stop_listener, daemon=True).start()
 
+
+def _plan_on_open():
+    """30-day plan: when JARVIS is OPENED on a plan day (23 Dec - 21 Jan) and today's Short isn't
+    done yet, make it now (scheduled for 7:30 PM). Nothing else runs it - no scheduled task."""
+    try:
+        from datetime import date
+        import clip_plan
+        from daily import _acquire_lock, _release_lock
+        plan = clip_plan.load_plan()
+        if clip_plan.day_number(plan) > int(plan["days"]):
+            clip_plan.run_plan_day()            # day 31: writes the review once, posts nothing
+            return
+        if not clip_plan.active() or clip_plan.posted_on(date.today()):
+            return
+        from youtube_uploader import YouTubeUploader
+        if not YouTubeUploader(interactive=True).youtube:     # you're at the PC: sign in if needed
+            speak("I couldn't sign in to YouTube, so today's plan Short is waiting. Say run today's plan to retry.")
+            return
+        if not _acquire_lock():
+            return
+        try:
+            speak(f"Day {clip_plan.day_number(plan)} of the 30-day plan. "
+                  "I'm making today's JasonTheWeen Short now and scheduling it for 7:30 PM.")
+            done = clip_plan.run_plan_day()
+            speak("Today's plan Short is scheduled." if done else "No plan Short was made today. Check the log.")
+        finally:
+            _release_lock()
+    except Exception as e:
+        print(f"[PLAN] Could not run today's plan on startup: {e}")
+
+
+threading.Thread(target=_plan_on_open, name="plan-on-open", daemon=True).start()
+
 # NEW FEATURE THREADS
 if NEW_FEATURES_AVAILABLE:
     try:
