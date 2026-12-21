@@ -69,6 +69,16 @@ CREATE INDEX IF NOT EXISTS idx_uploads_publish ON uploads(publish_time);
 -- metrics.video_id REFERENCES uploads(video_id): SQLite needs that parent column UNIQUE,
 -- otherwise every write to uploads fails with "foreign key mismatch".
 CREATE UNIQUE INDEX IF NOT EXISTS idx_uploads_video ON uploads(video_id);
+-- Comments for scheduled Shorts: YouTube refuses comments while a video is private,
+-- so they are posted by comment_poster.py once the Short has gone public.
+CREATE TABLE IF NOT EXISTS pending_comments (
+    video_id TEXT PRIMARY KEY,
+    text TEXT NOT NULL,
+    publish_at TEXT,
+    status TEXT NOT NULL DEFAULT 'pending',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    error TEXT NOT NULL DEFAULT ''
+);
 """
 
 
@@ -255,3 +265,43 @@ def source_done(video_id: str, max_failures: int = 2, path: str | None = None) -
                FROM clips WHERE source_video_id = ?""", (video_id,)
         ).fetchone()
         return bool(row and ((row["ok"] or 0) > 0 or (row["failed"] or 0) >= max_failures))
+
+
+# --------------------------------------------------------------------------
+# Comments waiting for their Short to go public
+# --------------------------------------------------------------------------
+def queue_comment(video_id: str, text: str, publish_at: str | None, path: str | None = None) -> None:
+    init_db(path)
+    with connect(path) as connection:
+        connection.execute(
+            """INSERT INTO pending_comments (video_id, text, publish_at) VALUES (?, ?, ?)
+               ON CONFLICT(video_id) DO UPDATE SET text=excluded.text, publish_at=excluded.publish_at""",
+            (video_id, text, publish_at))
+
+
+def due_comments(max_attempts: int = 6, path: str | None = None) -> list[sqlite3.Row]:
+    """Pending comments whose publish time has passed."""
+    init_db(path)
+    now = datetime.now(timezone.utc)
+    with connect(path) as connection:
+        rows = connection.execute(
+            "SELECT * FROM pending_comments WHERE status = 'pending' AND attempts < ?", (max_attempts,)).fetchall()
+    due = []
+    for row in rows:
+        try:
+            when = datetime.fromisoformat(str(row["publish_at"]).replace("Z", "+00:00"))
+            if when.tzinfo is None:
+                when = when.astimezone()
+        except ValueError:
+            when = now
+        if when <= now:
+            due.append(row)
+    return due
+
+
+def mark_comment(video_id: str, status: str, error: str = "", attempt: bool = True,
+                 path: str | None = None) -> None:
+    with connect(path) as connection:
+        connection.execute(
+            "UPDATE pending_comments SET status = ?, error = ?, attempts = attempts + ? WHERE video_id = ?",
+            (status, error[:500], 1 if attempt else 0, video_id))

@@ -90,6 +90,12 @@ def run_daily_clips(limit: int = 10, dry_run: bool = False, video_format: str | 
     started = time.time()
     job_status.start(limit, "daily discovery")
     try:
+        if not dry_run:     # comments for earlier Shorts that have gone public since the last run
+            try:
+                from comment_poster import post_due_comments
+                post_due_comments()
+            except Exception as error:
+                print(f"[DAILY] Comment check skipped: {error}")
         trending = {}
         if os.getenv("TRENDING_SCAN", "true").lower() != "false":
             job_status.step("Reading today's trending chart")
