@@ -66,6 +66,9 @@ CREATE TABLE IF NOT EXISTS quota_usage (
 CREATE INDEX IF NOT EXISTS idx_sources_published ON sources(published_at);
 CREATE INDEX IF NOT EXISTS idx_clips_source ON clips(source_video_id);
 CREATE INDEX IF NOT EXISTS idx_uploads_publish ON uploads(publish_time);
+-- metrics.video_id REFERENCES uploads(video_id): SQLite needs that parent column UNIQUE,
+-- otherwise every write to uploads fails with "foreign key mismatch".
+CREATE UNIQUE INDEX IF NOT EXISTS idx_uploads_video ON uploads(video_id);
 """
 
 
