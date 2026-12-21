@@ -4,8 +4,8 @@ Posts the discussion comment on each scheduled Short once it has gone public.
 YouTube rejects comments on private videos, and scheduled Shorts stay private until their
 publish time, so youtube_uploader queues the comment (db.pending_comments) and this posts it.
 
-Runs:  - every 15 minutes in the background while JARVIS (main.py) is open
-       - at the start of every `python daily.py` run
+Runs ONLY when you start something (nothing in the background, no scheduled task):
+       - at the start of every YouTube workflow / plan run ("Jarvis, start today's YouTube workflow")
        - by hand:  python comment_poster.py          (post what's due)
                    python comment_poster.py --status (show the queue)
 """

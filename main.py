@@ -2056,13 +2056,6 @@ def execute(command):
 # -----------------------
 threading.Thread(target=stop_listener, daemon=True).start()
 
-# Post the comment on each scheduled Short once it goes public (checks every 15 min)
-try:
-    from comment_poster import start_background as start_comment_poster
-    start_comment_poster()
-except Exception as e:
-    print(f"[COMMENTS WARNING] Comment poster not started: {e}")
-
 # NEW FEATURE THREADS
 if NEW_FEATURES_AVAILABLE:
     try:

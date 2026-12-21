@@ -349,6 +349,12 @@ def run_plan_day(dry_run: bool = False, today: date | None = None) -> list:
         print("[PLAN] Not signed in to YouTube (run: python youtube_uploader.py) - skipping today")
         return []
     stats = {}
+    if uploader.youtube and not dry_run:
+        try:      # nothing runs in the background: post comments on Shorts that went public since last time
+            from comment_poster import post_due_comments
+            post_due_comments(uploader)
+        except Exception as error:
+            print(f"[PLAN] Comment check skipped: {error}")
     if uploader.youtube:
         try:
             stats = refresh_stats(uploader.youtube)
