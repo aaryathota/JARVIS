@@ -1,8 +1,9 @@
 """
 30-day clipping plan engine (settings in plan.json).
 
-Every day of the plan (Task Scheduler runs `python daily.py --plan`; it is safe to run more than once
-a day - only ONE Short is ever made per day):
+Runs ONLY when you ask: say "Jarvis, start today's YouTube workflow" / "run today's plan", or run
+`python daily.py --plan`. Nothing is scheduled. Saying it twice in a day is safe - only ONE Short is
+ever made per day:
   * Lane: JasonTheWeen Live + JasonTheWeen News only. Lead alternates by day: Jason, then Emily.
   * Clip: 18-35 s, hook in the first 1-2 s (starts mid-reaction), <=5-word hook card, burned-in
     captions, comment prompt on screen at the end, no profanity in title / hook / first frame.
