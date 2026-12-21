@@ -1,0 +1,21 @@
+{
+  "name": "DailyFunClipss 30-Day Clipping Plan",
+  "start": "2026-12-23",
+  "days": 30,
+  "publish_time": "19:30",
+  "lane_channels": {
+    "UClK4S3kGZN8YTiWA1MRaH0g": "JasonTheWeen Live",
+    "UC1z3h9m39bR8dDQqeeqzaaw": "JasonTheWeen News"
+  },
+  "leads": ["Jason", "Emily"],
+  "min_seconds": 18,
+  "max_seconds": 35,
+  "clip_seconds": 28,
+  "hook_max_words": 5,
+  "hashtags": ["jasontheween", "emily", "shorts"],
+  "end_prompt": "Who was wrong here?",
+  "saturday_recut_views": 500,
+  "follow_up_views": 1000,
+  "kill_views": 30,
+  "day31_stay_views": 5000
+}

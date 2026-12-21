@@ -218,7 +218,8 @@ def _group(words, per_line):
     return groups
 
 
-def build_ass(words, cfg, width=1080, height=1920, hook_text="", hook_seconds=2.5):
+def build_ass(words, cfg, width=1080, height=1920, hook_text="", hook_seconds=2.5,
+              end_text="", end_at=None, end_seconds=3.0):
     text_c = _ass_color(cfg["text_color"])
     hi_c = _ass_color(cfg["highlight"])
     size = int(cfg["font_size"])
@@ -245,6 +246,12 @@ def build_ass(words, cfg, width=1080, height=1920, hook_text="", hook_seconds=2.
         hook_size = int(size * (0.85 if len(hook) <= 18 else 0.7 if len(hook) <= 32 else 0.58))
         events.append(f"Dialogue: 1,{_ass_time(0)},{_ass_time(hook_seconds)},Hook,,0,0,0,,"
                       f"{{\\q0\\fs{hook_size}\\fad(150,250)}}{hook}")
+    if end_text and end_at:
+        # Comment prompt on screen for the last seconds ("Who was wrong here?") - comments feed the algorithm
+        end = _escape(end_text.upper() if cfg["uppercase"] else end_text)
+        end_size = int(size * (0.8 if len(end) <= 22 else 0.62))
+        events.append(f"Dialogue: 1,{_ass_time(max(0.0, end_at - end_seconds))},{_ass_time(end_at)},Hook,,0,0,0,,"
+                      f"{{\\q0\\fs{end_size}\\fad(200,0)}}{end}")
     for group in _group(words, max(1, int(cfg["words_per_line"]))):
         for idx, w in enumerate(group):
             start = w["start"]
@@ -311,14 +318,21 @@ def burn_ass(video_path, ass_text, out_path):
 # --------------------------------------------------------------------------
 # Public API
 # --------------------------------------------------------------------------
-def make_ass(media_path, out_dir, width=1080, height=1920, hook_text=""):
+def make_ass(media_path, out_dir, width=1080, height=1920, hook_text="", end_text="", duration=None,
+             hook_fn=None):
     """Transcribe `media_path` and write captions.ass (+ hook card) into out_dir, for burning
     in during the main render (one encode instead of two). Returns the .ass path or None.
     Never raises."""
     try:
         cfg = _cfg()
         words = transcribe_words(media_path, cfg["language"]) if cfg["enabled"] else []
-        if not words and not hook_text:
+        if not hook_text and hook_fn and words:      # no transcript earlier: hook from the clip's own words
+            try:
+                hook_text = hook_fn(" ".join(w["word"] for w in words))
+                say(f"[CAPTION BURN] Hook written from the clip: {hook_text}")
+            except Exception as e:
+                say(f"[CAPTION BURN] Could not write a hook: {e}")
+        if not words and not hook_text and not end_text:
             return None
         if width > height:  # horizontal video: smaller text near the bottom, more words per line
             cfg = dict(cfg, font_size=round(height * 0.058), margin_bottom=round(height * 0.07),
@@ -326,8 +340,10 @@ def make_ass(media_path, out_dir, width=1080, height=1920, hook_text=""):
         os.makedirs(out_dir, exist_ok=True)
         path = os.path.join(out_dir, "captions.ass")
         with open(path, "w", encoding="utf-8") as f:
-            f.write(build_ass(words, cfg, width, height, hook_text=hook_text))
-        say(f"[CAPTION BURN] Prepared {len(words)} caption words" + (" + hook card" if hook_text else ""))
+            f.write(build_ass(words, cfg, width, height, hook_text=hook_text,
+                              end_text=end_text, end_at=duration))
+        say(f"[CAPTION BURN] Prepared {len(words)} caption words" + (" + hook card" if hook_text else "")
+            + (" + end prompt" if end_text else ""))
         return path
     except Exception as e:
         say(f"[CAPTION BURN] Could not prepare captions: {type(e).__name__}: {e}")

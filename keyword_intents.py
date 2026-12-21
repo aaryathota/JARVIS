@@ -32,7 +32,10 @@ RULES = [
     # --- content automation first: these commands often contain words like "latest"/"send"/"upload"
     ("daily_clips", ["run daily clips", "daily clips", "daily batch", "daily workflow", "youtube workflow",
                      "shorts workflow", "upload workflow", "start upload videos", "start uploading videos",
-                     "start uploading", "start uploads", "start the uploads", "start upload"], "command"),
+                     "start uploading", "start uploads", "start the uploads", "start upload",
+                     # 30-day clipping plan
+                     "today's plan", "todays plan", "run the plan", "start the plan", "daily plan",
+                     "30 day plan", "30-day plan", "thirty day plan", "clipping plan", "plan workflow"], "command"),
     ("channel_management", ["add channel", "remove channel", "enable channel", "disable channel"], "command"),
     ("youtube_shorts", ["shorts", "youtube shorts", "make clips", "create clips", "clip this",
                         "clip a video", "proper video", "proper videos"], "command"),
