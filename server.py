@@ -125,7 +125,7 @@ try:
     from actions import get_weather
 except Exception as e:
     print(f"[WARNING] Could not import all modules: {e}")
-    CURRENT_LOCATION = {"city": "New York", "country": "USA", "timezone": "America/New_York"}
+    CURRENT_LOCATION = {"city": "Mumbai", "country": "India", "timezone": "Asia/Kolkata"}
 
 # ============================================
 # SYSTEM STATE
@@ -217,8 +217,8 @@ def api_location():
             'city': CURRENT_LOCATION.get('city', 'Unknown'),
             'country': CURRENT_LOCATION.get('country', 'Unknown'),
             'timezone': CURRENT_LOCATION.get('timezone', 'UTC'),
-            'lat': CURRENT_LOCATION.get('lat'),
-            'lon': CURRENT_LOCATION.get('lon')
+            'lat': CURRENT_LOCATION.get('latitude'),
+            'lon': CURRENT_LOCATION.get('longitude')
         }
         
         return jsonify(location_data)
@@ -285,6 +285,12 @@ def execute_backend_command(command):
     result = {'success': False, 'message': '', 'status': 'processing'}
     
     try:
+        # Apps, sites, folders, volume, time, directions: same instant commands as the voice assistant
+        import quick_commands
+        said = []
+        if quick_commands.handle(command, said.append):
+            return {'success': True, 'message': ' '.join(said) or 'Done', 'status': 'Done'}
+
         # Weather
         if any(word in cmd_lower for word in ["weather", "temperature", "climate"]):
             location = cmd_lower.replace("weather", "").replace("temperature", "").replace("climate", "").replace("for", "").replace("in", "").strip()

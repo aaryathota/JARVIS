@@ -155,7 +155,7 @@ def fetch_news_with_videos(query="general"):
         news_sources = [
             f"https://www.reddit.com/r/news/",  # News discussions
             f"https://www.bbc.com/news/" if "tech" not in query.lower() else "https://www.techcrunch.com/",
-            f"https://www.google.com/news/search?q={query.replace(' ', '+')}&hl=en-US&gl=US&ceid=US%3Aen",
+            f"https://www.google.com/news/search?q={query.replace(' ', '+')}&hl=en-IN&gl=IN&ceid=IN%3Aen",
         ]
         
         print(f"[NEWS] Opening {len(news_sources)} news sources...")

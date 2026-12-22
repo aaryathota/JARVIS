@@ -11,6 +11,8 @@ from conversation_memory import get_memory, add_to_memory, get_context_for_query
 
 load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
 
+_client = None
+
 DETAIL_PHRASES = (
     "in detail", "deep dive", "be thorough", "long answer", "step by step",
     "explain fully", "comprehensive",
@@ -60,7 +62,10 @@ def ask_ai_text(prompt, max_tokens=None, use_context=True):
         token_limit = max_tokens or (900 if detailed else 260)
         
         # Call Groq API
-        client = Groq(api_key=groq_key)
+        global _client
+        if _client is None:          # one shared connection is faster than a new one per question
+            _client = Groq(api_key=groq_key)
+        client = _client
         response = client.chat.completions.create(
             model="openai/gpt-oss-120b",
             extra_body={"reasoning_effort": "low"},

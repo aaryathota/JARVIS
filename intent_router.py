@@ -227,13 +227,34 @@ def _models_to_try(client):
     return list(_model_order)
 
 
+_groq = None
+
+
+def _client(key):
+    """One shared connection: a new one per command cost an extra handshake every time."""
+    global _groq
+    if _groq is None:
+        from groq import Groq
+        _groq = Groq(api_key=key, timeout=float(os.getenv("ROUTER_TIMEOUT", "8")), max_retries=0)
+    return _groq
+
+
+def warm_up():
+    """Connect and fetch the model list before the first command, so it isn't the slow one."""
+    try:
+        key = _groq_key()
+        if enabled() and key:
+            _models_to_try(_client(key))
+    except Exception as e:
+        print(f"[ROUTER] warm-up skipped: {type(e).__name__}")
+
+
 def _call_groq(prompt):
     global _model_order
     key = _groq_key()
     if not key:
         return None
-    from groq import Groq
-    client = Groq(api_key=key, timeout=float(os.getenv("ROUTER_TIMEOUT", "8")), max_retries=0)
+    client = _client(key)
     for model in _models_to_try(client):
         try:
             kwargs = {}

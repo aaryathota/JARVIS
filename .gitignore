@@ -16,6 +16,17 @@ conversation_history.json
 jarvis_dictation_*.txt
 logs/
 .daily.lock
+app_index.json
+places.json
+events_log.json
+todos.json
+expenses.json
+calendar.json
+calendar_events.json
+events.json
+alerts.json
+memory.json
+reminders.json
 
 # --- Media & working folders ---
 downloads/

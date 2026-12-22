@@ -1,49 +1,34 @@
 """
-Geolocation and Time Module - Get user's real location and current time
+Geolocation and Time Module - your location (settings.json) and current time
 """
 
-import requests
+import json
+import os
 from datetime import datetime
 import pytz
 
+# Mumbai unless settings.json "location" says otherwise. Internet lookups are not used: they were
+# slow at startup, often failed, and placed you wherever your provider or VPN is.
+_MUMBAI = {"city": "Mumbai", "state": "Maharashtra", "country": "India", "country_code": "IN",
+           "latitude": 19.0760, "longitude": 72.8777, "timezone": "Asia/Kolkata"}
+
+
 def get_user_location():
-    """Get user's actual IP-based location"""
+    """Your configured home city"""
     try:
-        # Using free geolocation API
-        response = requests.get('https://ipapi.co/json/', timeout=3)
-        
-        if response.status_code == 200:
-            data = response.json()
-            location = {
-                "city": data.get('city', 'Unknown'),
-                "country": data.get('country_name', 'Unknown'),
-                "latitude": data.get('latitude', 0),
-                "longitude": data.get('longitude', 0),
-                "timezone": data.get('timezone', 'UTC'),
-                "country_code": data.get('country_code', 'US'),
-            }
-            print(f"[LOCATION] Detected: {location['city']}, {location['country']}")
-            return location
-    except requests.exceptions.Timeout:
-        print("[LOCATION] Timeout - using fallback")
-    except Exception as e:
-        print(f"[LOCATION] Error: {type(e).__name__}")
-    
-    # Fallback location
-    return {
-        "city": "Your City",
-        "country": "Your Country",
-        "latitude": 0,
-        "longitude": 0,
-        "timezone": "UTC",
-        "country_code": "US",
-    }
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings.json"), encoding="utf-8") as f:
+            return {**_MUMBAI, **json.load(f).get("location", {})}
+    except Exception:
+        return dict(_MUMBAI)
+
+
+TIMEZONE = get_user_location()["timezone"]
 
 
 def get_current_time():
     """Get current time formatted nicely"""
     try:
-        now = datetime.now()
+        now = datetime.now(pytz.timezone(TIMEZONE))
         return {
             "time": now.strftime("%I:%M %p"),  # 02:30 PM format
             "date": now.strftime("%A, %B %d, %Y"),  # Monday, April 14, 2026
