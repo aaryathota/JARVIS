@@ -27,6 +27,7 @@ except Exception:
 LISTENING_ACTIVE = True
 mic = None
 recognizer = None
+_calibrated = 0
 STOP_RECORDING = False
 
 def stop_listening():
@@ -87,10 +88,14 @@ def listen():
         time.sleep(0.25)
         return ""
     
-    # Fresh recognizer each time
-    recognizer = sr.Recognizer()
-    recognizer.energy_threshold = 3000
-    recognizer.pause_threshold = 1.0
+    # One recognizer is kept so its noise level carries over between commands
+    global _calibrated
+    if recognizer is None:
+        recognizer = sr.Recognizer()
+        recognizer.energy_threshold = 3000
+        recognizer.pause_threshold = 0.7     # silence that ends a command (was 1.0)
+        recognizer.non_speaking_duration = 0.4
+        _calibrated = 0
 
     try:
         # Open microphone
@@ -100,8 +105,11 @@ def listen():
         mic = sr.Microphone()
         
         with mic as source:
-            recognizer.adjust_for_ambient_noise(source, duration=0.3)
-            audio_data = recognizer.listen(source, timeout=5, phrase_time_limit=8)
+            if time.time() - _calibrated > 60:   # it also keeps adapting while it listens
+                recognizer.adjust_for_ambient_noise(source, duration=0.3)
+                _calibrated = time.time()
+            recognizer.energy_threshold = max(recognizer.energy_threshold, 300)
+            audio_data = recognizer.listen(source, timeout=5, phrase_time_limit=12)
 
         # Process audio
         text = recognizer.recognize_google(audio_data).lower()

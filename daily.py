@@ -12,7 +12,7 @@ One-command daily Shorts pipeline (runs unattended from Windows Task Scheduler).
   5. Instagram       - a Reels copy is queued; instagram_publisher.py posts it at the same peak time
 
 Run by hand:   python daily.py --limit 5          (add --dry-run to make clips without uploading)
-Called by:     Task Scheduler (setup_daily_task.ps1), main.py ("run daily clips"), dashboard_server
+Called by:     main.py ("run daily clips"), dashboard_server
 """
 
 from __future__ import annotations

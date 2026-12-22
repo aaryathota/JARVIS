@@ -279,7 +279,6 @@ shorts", "start upload videos"). No number = JARVIS asks. JARVIS then:
 
 Nothing runs on its own. Test without uploading: `python daily.py --dry-run --limit 1`.
 Approve trending creators: `python discovery.py suggestions`, then `python discovery.py enable <channel_id>`.
-(Optional: `setup_daily_task.ps1` can still schedule a daily unattended run.)
 
 **Note:** YouTube keeps uploads from *unverified* Google Cloud API projects private. If your Shorts
 stay private, submit the project for the YouTube API audit (Google Cloud console -> YouTube Data API).
@@ -298,7 +297,7 @@ Reels are published through the **Instagram API with Instagram Login** (official
    INSTAGRAM_AUTO_UPLOAD=true
    ```
 4. Check it: `python instagram_publisher.py --check`
-5. Schedule the publisher: `powershell -ExecutionPolicy Bypass -File setup_daily_task.ps1 -WithInstagram`
+5. Post the queued Reels that are due: `python instagram_publisher.py`
 
 How it posts: every 30 minutes the publisher takes Reels whose time has come, serves that single
 file at a random secret URL through a temporary Cloudflare tunnel (`cloudflared`, must be installed),

@@ -56,7 +56,6 @@ def get_weather(location=""):
         
         # Open weather forecast in browser
         print(f"[WEATHER] Opening forecast in browser for {location}...")
-        webbrowser.open(f"https://www.weather.com/weather/today/l/{location}")
         webbrowser.open(f"https://weather.com/weather/today/l/{location}")
         
         # Use WeatherAPI.com (has a valid key available)
@@ -328,120 +327,8 @@ def check_emails_smart(speak):
 
 
 # -----------------------
-# 🎬 VIDEO AUTOMATION
+# YOUTUBE CLIPS
 # -----------------------
-def generate_youtube_video():
-    """Generate and upload a single video to YouTube"""
-    try:
-        from video_automation import video_workflow
-        from utils import speak
-        
-        if not video_workflow:
-            print("[VIDEO] Workflow not initialized")
-            speak("Video workflow not initialized")
-            return False
-        
-        print("[VIDEO] Starting video generation and upload...")
-        speak("Generating and uploading video to YouTube. This may take a few minutes.")
-        
-        video_id = video_workflow.generate_and_upload_video()
-        
-        if video_id:
-            speak(f"Video uploaded successfully! Video ID: {video_id}")
-            return True
-        else:
-            speak("Failed to generate or upload video")
-            return False
-    
-    except Exception as e:
-        print(f"[VIDEO ERROR] {str(e)}")
-        return False
-
-
-def batch_generate_videos(num_videos=3):
-    """Generate and upload multiple videos"""
-    try:
-        from video_automation import video_workflow
-        from utils import speak
-        
-        if not video_workflow:
-            speak("Video workflow not initialized")
-            return False
-        
-        speak(f"Starting batch generation of {num_videos} videos")
-        print(f"[VIDEO] Batch generating {num_videos} videos...")
-        
-        results = video_workflow.batch_generate_videos(num_videos=num_videos)
-        successful = len([r for r in results if r])
-        
-        speak(f"Batch complete! {successful} out of {num_videos} videos were uploaded successfully")
-        return successful > 0
-    
-    except Exception as e:
-        print(f"[BATCH VIDEO ERROR] {str(e)}")
-        return False
-
-
-def start_video_automation():
-    """Start continuous video generation and upload"""
-    try:
-        from video_automation import video_workflow
-        from config import VIDEO_UPLOAD_INTERVAL_HOURS
-        from utils import speak
-        
-        if not video_workflow:
-            speak("Video workflow not initialized")
-            return False
-        
-        speak(f"Starting continuous video generation every {VIDEO_UPLOAD_INTERVAL_HOURS} hours")
-        video_workflow.start_continuous_generation(interval_hours=VIDEO_UPLOAD_INTERVAL_HOURS)
-        return True
-    
-    except Exception as e:
-        print(f"[VIDEO AUTOMATION ERROR] {str(e)}")
-        return False
-
-
-def stop_video_automation():
-    """Stop continuous video generation"""
-    try:
-        from video_automation import video_workflow
-        from utils import speak
-        
-        if video_workflow:
-            video_workflow.stop_continuous_generation()
-            speak("Video automation stopped")
-            return True
-        return False
-    
-    except Exception as e:
-        print(f"[VIDEO STOP ERROR] {str(e)}")
-        return False
-
-
-def get_video_upload_history(limit=5):
-    """Get history of uploaded videos"""
-    try:
-        from video_automation import video_workflow
-        
-        if video_workflow:
-            history = video_workflow.get_upload_history(limit=limit)
-            
-            print("\n[VIDEO] Upload History:")
-            for i, video in enumerate(history, 1):
-                print(f"{i}. {video['title']}")
-                print(f"   ID: {video['video_id']}")
-                print(f"   Date: {video['date']}")
-                print(f"   Status: {video['status']}\n")
-            
-            return history
-        return []
-    
-    except Exception as e:
-        print(f"[VIDEO HISTORY ERROR] {str(e)}")
-        return []
-
-
 def create_youtube_shorts(video_url, num_clips=2, privacy_status="public", video_format=None, clip_duration=None,
                           video_minutes=None):
     """Create and upload YouTube Shorts (default) or proper horizontal videos from any YouTube video.
@@ -484,11 +371,6 @@ def create_youtube_shorts(video_url, num_clips=2, privacy_status="public", video
 # -----------------------
 # 📈 STOCK CHECK (ADDED)
 # -----------------------
-try:
-    import yfinance as yf
-except Exception:
-    yf = None
-
 def get_stock_price(symbol):
     import requests
 
@@ -800,67 +682,4 @@ def upload_to_instagram_reels(video_paths, captions=None):
         return queued > 0
     except Exception as e:
         print(f"[INSTAGRAM ERROR] {str(e)}")
-        return False
-
-
-def generate_and_upload_instagram():
-    """Generate and upload video to Instagram (Like YouTube automation)"""
-    try:
-        from video_automation import video_workflow
-        from utils import speak
-        
-        if not video_workflow:
-            print("[INSTAGRAM] Workflow not initialized")
-            speak("Video workflow not initialized")
-            return False
-        
-        print("[INSTAGRAM] Starting video generation and Instagram upload...")
-        speak("Generating video and uploading to Instagram. This may take a few minutes.")
-        
-        # Generate video
-        video_path = video_workflow.generate_short_video()
-        
-        if not video_path or not os.path.exists(video_path):
-            speak("Failed to generate video")
-            return False
-        
-        # Upload to Instagram
-        caption = "Check this out!"
-        hashtags = ""
-        
-        result = upload_to_instagram_reels([video_path], [caption])
-        
-        if result:
-            speak("Video generated and uploaded to Instagram successfully!")
-            return True
-        else:
-            speak("Upload to Instagram failed")
-            return False
-    
-    except Exception as e:
-        print(f"[INSTAGRAM AUTOMATION ERROR] {str(e)}")
-        return False
-
-
-def batch_generate_instagram_videos(num_videos=3):
-    """Generate and upload multiple videos to Instagram"""
-    try:
-        from utils import speak
-        
-        speak(f"Starting batch generation of {num_videos} videos for Instagram")
-        print(f"[INSTAGRAM] Batch generating {num_videos} videos...")
-        
-        uploaded_count = 0
-        
-        for i in range(num_videos):
-            print(f"[INSTAGRAM] Generating video {i+1}/{num_videos}...")
-            result = generate_and_upload_instagram()
-            if result:
-                uploaded_count += 1
-        
-        speak(f"Batch complete! {uploaded_count} out of {num_videos} videos were uploaded to Instagram")
-        return uploaded_count > 0
-    
-    except Exception as e:
-        print(f"[INSTAGRAM BATCH ERROR] {str(e)}")
         return False

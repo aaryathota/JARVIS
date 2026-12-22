@@ -6,36 +6,19 @@ Advanced location and navigation services
 import webbrowser
 import json
 
-# Default location (will be overridden by dynamic detection)
-CURRENT_LOCATION = "Your Current Location"
+from geolocation import format_location_string, get_user_location
+
+CURRENT_LOCATION = get_user_location()      # Mumbai, Maharashtra (settings.json)
+
 
 def get_current_location():
-    """Get current user location - dynamically detected"""
-    try:
-        from geolocation import get_user_location, format_location_string
-        location_data = get_user_location()
-        detected = format_location_string(location_data)
-        if detected and detected != "Unknown, Unknown":
-            return detected
-    except Exception as e:
-        print(f"[LOCATION_DEBUG] Error in get_current_location: {e}")
-    
-    # Fallback approaches
-    try:
-        from config import DEFAULT_LOCATION
-        return DEFAULT_LOCATION
-    except:
-        pass
-    
-    return CURRENT_LOCATION
+    """'Mumbai, India'"""
+    return format_location_string(CURRENT_LOCATION)
 
 def find_restaurants(location="", cuisine="", num_results=5):
     """Find restaurants based on location and cuisine"""
     try:
-        print(f"[RESTAURANTS] Searching for {cuisine} restaurants in {location}...")
-        
-        if not location:
-            location = get_current_location()
+        location = format_location_string(location or CURRENT_LOCATION)
         
         # Open Google Maps search for restaurants
         search_query = f"{cuisine} restaurants in {location}" if cuisine else f"restaurants in {location}"
@@ -59,29 +42,12 @@ def open_restaurants_in_browser(location="", cuisine=""):
     """Open restaurant search in browser"""
     return find_restaurants(location, cuisine)
 
-def get_directions(origin="", destination=""):
-    """Get directions from origin to destination"""
-    try:
-        print(f"[DIRECTIONS] Getting directions from {origin} to {destination}...")
-        
-        if not origin:
-            origin = get_current_location()
-        
-        # Create Google Maps directions URL
-        url = f"https://www.google.com/maps/dir/{origin.replace(' ', '+')}/{destination.replace(' ', '+')}"
-        
-        print(f"[DIRECTIONS] Opening: {url}")
-        webbrowser.open(url)
-        
-        return {
-            'origin': origin,
-            'destination': destination,
-            'directions_url': url
-        }
-    
-    except Exception as e:
-        print(f"[DIRECTIONS ERROR] {e}")
-        return None
+def get_directions(destination, origin=""):
+    """Open directions in Google Maps (server.py uses this; voice uses navigation.directions)"""
+    from navigation import expand, maps_url
+    url = maps_url(expand(destination), expand(origin) if origin else "")
+    webbrowser.open(url)
+    return {"origin": origin, "destination": destination, "directions_url": url}
 
 def open_google_earth():
     """Open Google Earth"""

@@ -153,6 +153,16 @@ On Windows, run `install_hotkey.bat` once to add a desktop shortcut. After that,
 
 **Voice Commands:**
 - "What's the weather today?"
+
+*Instant (no AI call):*
+- Apps, sites, folders, settings: "open Exodus", "open YouTube", "open downloads", "open Bluetooth settings", "open Chrome and Notepad", "switch to WhatsApp", "close Notepad"
+- Windows and tabs: "minimize", "maximize", "snap left", "show desktop", "switch window", "new tab", "close tab", "next tab", "go back", "refresh", "scroll down", "zoom in"
+- Sound: "volume up", "volume 40", "mute", "pause music", "next song"
+- Directions: "directions to Gateway of India", "take me to Dadar by train", "directions from Andheri to Bandra", "how far is Pune from Mumbai", "find a petrol pump near me", "show Juhu on the map"
+- Saved places: "my home is at ...", "my office is at ...", then "take me home"
+- PC: "what time is it", "time in London", "battery", "screenshot", "lock my PC", "refresh apps"
+
+*Understood by AI:*
 - "Send an email to John with subject hello"
 - "Create a todo: buy groceries"
 - "Upload Instagram Reels from [YouTube URL]"
@@ -165,6 +175,9 @@ On Windows, run `install_hotkey.bat` once to add a desktop shortcut. After that,
 ```
 ├── main.py                 # Main entry point
 ├── voice.py               # Speech recognition & TTS
+├── quick_commands.py      # Instant commands (no AI call)
+├── desktop_control.py     # Open/close apps, windows, keys
+├── navigation.py          # Directions, distances, places
 ├── ai.py                  # AI intent detection (Groq)
 ├── actions.py             # Command handlers
 ├── conversation_memory.py # Context & history tracking

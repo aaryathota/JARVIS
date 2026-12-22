@@ -20,7 +20,6 @@ groq>=1.0.0
 
 # Media & video (also needs a modern ffmpeg: winget install Gyan.FFmpeg)
 yt-dlp>=2026.8.19
-moviepy==1.0.3            # 2.x removed moviepy.editor, which media modules still use
 imageio-ffmpeg>=0.5
 Pillow>=10.0.0
 opencv-python>=4.9
@@ -34,7 +33,6 @@ google-auth-httplib2>=0.2.0
 google-api-python-client>=2.100.0
 
 # Assistant features
-yfinance>=0.2.40
 dateparser>=1.2
 python-dateutil>=2.8
 pyautogui>=0.9.54

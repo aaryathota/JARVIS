@@ -1,4 +1,6 @@
+import queue
 import threading
+import time
 import webbrowser
 import sys
 import os
@@ -24,11 +26,12 @@ except Exception as _router_error:
     print(f"[WARNING] AI intent router not available: {_router_error}")
     ROUTER_AVAILABLE = False
 from actions import *
-from workflow_engine import daily_routine, smart_tasks
-from agi_agent import agi_agent
 from memory import remember, recall
 from utils import speak
 from agi_engine import agi_engine
+import desktop_control
+import navigation
+import quick_commands
 from control import clear_cancel, request_cancel, shutdown_event
 from conversation_memory import get_memory, add_to_memory, get_context_for_query, get_current_topic
 from smart_messages import (
@@ -160,6 +163,26 @@ def ask_daily_clip_count(default=10):
         return default
     return max(1, min(int(match.group()), 10))
 
+_ui_queue = queue.Queue(maxsize=50)
+
+
+def _ui_sender():
+    """Post to the web UI in the background. With no UI running, Windows takes 2 seconds to refuse
+    the connection, which used to delay every command and every reply."""
+    down_until = 0
+    while True:
+        data = _ui_queue.get()
+        if time.time() < down_until:
+            continue
+        try:
+            requests.post(UI_API_URL, json=data, timeout=2)
+        except Exception:
+            down_until = time.time() + 30
+
+
+threading.Thread(target=_ui_sender, name="ui-sender", daemon=True).start()
+
+
 def send_to_ui(message_type, text):
     """Send user or assistant message to web UI for transcript display"""
     global last_ui_message
@@ -176,7 +199,7 @@ def send_to_ui(message_type, text):
             "type": message_type,  # "user" or "assistant"
             "message": text_clean
         }
-        requests.post(UI_API_URL, json=data, timeout=2)
+        _ui_queue.put_nowait(data)
     except Exception as e:
         # Silently fail - don't break voice assistant if UI is not available
         pass
@@ -251,7 +274,7 @@ try:
 except Exception as e:
     print(f"[WARNING] Could not load location: {e}")
     LOCATION_AVAILABLE = False
-    CURRENT_LOCATION = {"city": "Mumbai", "country": "India", "timezone": "asia/kolkata"}
+    CURRENT_LOCATION = {"city": "Mumbai", "country": "India", "timezone": "Asia/Kolkata"}
 
 
 # -----------------------
@@ -758,6 +781,14 @@ def execute(command):
         print("[CONTROL] Bare stop received; shutting down JARVIS")
         force_shutdown()
         return
+    # Instant commands (apps, windows, volume, time, directions...): no AI call needed
+    if quick_commands.handle(command, speak_and_ui):
+        if ML_AVAILABLE:
+            try:
+                learner.log_command(command, category="quick")
+            except Exception:
+                pass
+        return
     if command.startswith("stop "):
         target = command[5:].strip()
         request_cancel()
@@ -1148,7 +1179,7 @@ def execute(command):
     if intent == "weather":
         try:
             # Use target location if specified, otherwise use detected location
-            location_for_weather = target if target else (CURRENT_LOCATION.split(',')[0] if isinstance(CURRENT_LOCATION, str) else CURRENT_LOCATION.get('city', 'New York'))
+            location_for_weather = target if target else CURRENT_LOCATION.get('city', 'Mumbai')
             print(f"[WEATHER] Checking weather for {location_for_weather}")
             weather_info = get_weather(location_for_weather)
             speak_and_ui(weather_info)
@@ -1512,7 +1543,6 @@ def execute(command):
     # �📋 PERMISSION INFO
     # -----------------------
     if "permission" in command or "access" in command or "safety" in command:
-        perms = agi_agent.get_permissions_info()
         speak("I've shown you my permission requirements. Everything I do is safe and non-invasive. I only need your Groq API key and can't access your private files or system.")
         return
 
@@ -1548,12 +1578,14 @@ def execute(command):
     # -----------------------
     if intent == "directions":
         try:
-            from agi_improved import get_directions
-            print(f"[MAPS] Getting directions to {target}")
-            speak(f"Getting directions to {target}")
-            get_directions(target)
-            speak(f"Directions to {target} are now open in Google Maps")
-        except:
+            if not target:
+                speak("Where do you want to go?")
+                return
+            place, mode = navigation.split_mode(target)
+            print(f"[MAPS] Getting directions to {place}")
+            navigation.directions(place, mode=mode, speak=speak_and_ui)
+        except Exception as e:
+            print(f"[MAPS ERROR] {type(e).__name__}: {e}")
             speak(f"Could not get directions to {target}")
         return
 
@@ -1592,7 +1624,6 @@ def execute(command):
                 try:
                     print(f"[PROJECT] Opening {tool_name}...")
                     webbrowser.open(url)
-                    import time
                     time.sleep(1)  # Slight delay between opening tabs
                 except Exception as e:
                     print(f"[PROJECT ERROR] Could not open {tool_name}: {e}")
@@ -1806,23 +1837,13 @@ def execute(command):
     if intent == "communication" and COMMUNICATION_AVAILABLE:
         try:
             print("[COMMUNICATION] Processing communication command")
-            if "sms" in command or "text" in command:
-                phone = "+1234567890"
-                msg = command.replace("sms", "").replace("text", "").strip()
-                response = communication.send_sms(phone, msg if msg else "Hello")
-            elif "whatsapp" in command:
-                phone = "+1234567890"
-                msg = command.replace("whatsapp", "").strip()
-                response = communication.send_whatsapp(phone, msg if msg else "Hello")
-            elif "call" in command:
-                phone = "+1234567890"
-                response = communication.call(phone)
-            elif "post" in command:
-                platform = "twitter"
-                msg = command.replace("post", "").strip()
-                response = communication.post_to_social(platform, msg if msg else "Check out JARVIS")
+            if "whatsapp" in command or "message" in command:
+                # Opens WhatsApp with the text filled in; you pick the person and press send.
+                said = re.search(r"\b(?:saying|that says|message)\s+(.+)", command)
+                os.startfile("whatsapp://send?text=" + quote(said.group(1) if said else ""))
+                response = "WhatsApp is open. Pick who to send it to."
             else:
-                response = "Communication ready. Say: send SMS, send WhatsApp, call, or post to social media"
+                response = "I can't make calls, send SMS or post to social media from this PC. I can open WhatsApp for you."
             speak_and_ui(response)
         except Exception as e:
             speak_and_ui(f"Communication error: {str(e)}")
@@ -1833,19 +1854,19 @@ def execute(command):
         try:
             print("[SYSTEM] Processing system command")
             if "screenshot" in command:
-                response = system_features.take_screenshot()
+                print(f"[SCREENSHOT] {desktop_control.screenshot()}")
+                response = "Screenshot saved in your Pictures folder."
             elif "screen record" in command:
-                response = system_features.screen_recording(10)
-            elif "info" in command or "system" in command:
-                response = system_features.get_system_info()
+                desktop_control.keys("win+alt+r")      # Windows Game Bar: same keys stop it
+                response = "I've asked Windows to start recording. Say screen record again to stop."
+            elif "backup" in command:
+                response = "I can't make backups yet."
             elif "disk" in command or "space" in command:
                 response = system_features.get_disk_space()
-            elif "backup" in command:
-                response = system_features.create_backup("./documents")
             elif "process" in command:
                 response = system_features.get_running_processes()
             else:
-                response = system_features.get_system_info()
+                response = system_features.describe_system()
             speak_and_ui(response)
         except Exception as e:
             speak_and_ui(f"System features error: {str(e)}")
@@ -1954,7 +1975,6 @@ def execute(command):
             print("[SHUTDOWN] Closing all services...")
             
             # Force shutdown after a short delay
-            import time
             time.sleep(1)
             force_shutdown()
         except Exception as e:
@@ -2029,7 +2049,6 @@ def execute(command):
         print("[WEB] Opening relevant websites in Chrome...")
         try:
             pass  # webbrowser imported at top of file
-            import time
             
             search_query = command.replace(" ", "+").lower()
             
@@ -2117,13 +2136,18 @@ if NEW_FEATURES_AVAILABLE:
 # -----------------------
 # START SYSTEM
 # -----------------------
+desktop_control.on_failed = lambda name: speak_and_ui(
+    f"{name} didn't open. If it doesn't open from the Start menu either, it needs reinstalling.")
+desktop_control.warm_up()                                  # installed-app list
+if ROUTER_AVAILABLE:                                       # connect to the AI before the first command
+    threading.Thread(target=intent_router.warm_up, name="router-warm-up", daemon=True).start()
 try:
     print("\n" + "="*70)
     print("[SYSTEM] Jarvis AGI Assistant Ready")
     print("="*70)
     # Handle location - could be string or dict
     location_str = CURRENT_LOCATION if isinstance(CURRENT_LOCATION, str) else f"{CURRENT_LOCATION.get('city', 'Unknown')}, {CURRENT_LOCATION.get('country', 'Unknown')}"
-    timezone_str = CURRENT_LOCATION.get('timezone', 'Unknown') if isinstance(CURRENT_LOCATION, dict) else "America/New_York"
+    timezone_str = CURRENT_LOCATION.get('timezone', 'Unknown') if isinstance(CURRENT_LOCATION, dict) else "Asia/Kolkata"
     print(f"[LOCATION] Detected your location: {location_str}")
     print(f"[LOCATION] Timezone: {timezone_str}")
     print(f"[LOCATION] Using this for restaurants, weather, and local recommendations")

@@ -49,6 +49,28 @@ class SystemFeatures:
             print(f"[DISK ERROR] {e}")
             return None
     
+    def describe_system(self):
+        """One spoken sentence about this PC"""
+        usage = self.get_resource_usage() or {}
+        build = int(platform.version().split(".")[-1]) if platform.system() == "Windows" else 0
+        name = "Windows 11" if build >= 22000 else f"{platform.system()} {platform.release()}"
+        return (f"{name}, {os.cpu_count()} processor threads. CPU is at "
+                f"{usage.get('cpu_usage', 0):.0f} percent and memory at {usage.get('memory_usage', 0):.0f} percent.")
+
+    def get_disk_space(self):
+        d = self.get_disk_usage()
+        return f"You have {d['total'] - d['used']:.0f} of {d['total']:.0f} gigabytes free." if d \
+            else "I couldn't read the disk."
+
+    def get_running_processes(self):
+        """The five programs using the most memory"""
+        use = {}
+        for p in psutil.process_iter(["name", "memory_info"]):
+            if p.info["memory_info"]:
+                use[p.info["name"]] = use.get(p.info["name"], 0) + p.info["memory_info"].rss
+        top = sorted(use.items(), key=lambda x: -x[1])[:5]
+        return "Using the most memory: " + ", ".join(f"{n.removesuffix('.exe')} {b / 1024**3:.1f} gigabytes" for n, b in top) + "."
+
     def optimize_system(self):
         """Optimize system performance"""
         print("[SYSTEM] Running optimization...")

@@ -1,4 +1,13 @@
 {
+  "location": {
+    "city": "Mumbai",
+    "state": "Maharashtra",
+    "country": "India",
+    "country_code": "IN",
+    "latitude": 19.076,
+    "longitude": 72.8777,
+    "timezone": "Asia/Kolkata"
+  },
   "video": {
     "width": 1080,
     "height": 1920,
