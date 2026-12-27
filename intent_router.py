@@ -77,6 +77,8 @@ INTENTS = {
     "instagram_reels": "Make or upload Instagram Reels.",
     "stop_system": "User clearly wants to shut JARVIS down (exit, quit, goodbye, shut down). "
                    "NOT for 'close the door' or 'stop the music'.",
+    "ignore": "Overheard talk that is NOT addressed to JARVIS: people talking to each other, a TV or video "
+              "playing, a phone call, random fragments of a story. JARVIS stays silent.",
 }
 
 # Intents whose handler needs the user's full sentence as `target`
@@ -94,6 +96,7 @@ BROWSER_INTENTS = {"research", "open_website", "suggestions", "make_suggestions"
 
 CONFIDENCE_FLOOR = 0.55
 STOP_CONFIDENCE = 0.9  # shutting down needs near-certainty
+IGNORE_CONFIDENCE = 0.8  # below this JARVIS answers: a stray reply is better than ignoring you
 
 # Zero-cost replies for pure social messages (no AI call, never opens a browser)
 _QUICK = {
@@ -186,6 +189,8 @@ Other rules:
   - A message containing a YouTube link plus words like live / stream / streaming now -> "clip_live".
   - Words like "close", "stop", "bye" inside another request do NOT mean stop_system.
   - "thank you", "thanks", "good morning" etc. are "chat" with open_browser false.
+  - The microphone is always on. Use "ignore" only for talk clearly meant for someone else. Any question,
+    request, or half-finished request that JARVIS could answer is NOT "ignore", in English or Hindi.
 
 {recent}
 USER COMMAND: {command}
@@ -312,6 +317,8 @@ def route(command):
         if confidence < CONFIDENCE_FLOOR:
             intent = "chat"
         if intent == "stop_system" and confidence < STOP_CONFIDENCE:
+            intent = "chat"
+        if intent == "ignore" and (confidence < IGNORE_CONFIDENCE or "jarvis" in norm.split()):
             intent = "chat"
 
         result = {

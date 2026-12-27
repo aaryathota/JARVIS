@@ -797,13 +797,6 @@ def execute(command):
         return
     clear_cancel()
     
-    # Track command execution for ML learning
-    if ML_AVAILABLE:
-        try:
-            learner.log_command(command, category="general")
-        except:
-            pass
-
     # -----------------------
     # MODE SYSTEM - Check if this is a mode activation command
     # -----------------------
@@ -818,6 +811,18 @@ def execute(command):
 
     # AI INTENT ROUTER - understands what you mean (keyword matcher is only the safety net)
     intent_data = get_ai_intent(command)
+
+    # Overheard talk that wasn't meant for JARVIS: say nothing and don't save it
+    if intent_data.get("intent") == "ignore":
+        print("[IGNORED] Not meant for JARVIS")
+        return
+
+    # Track command execution for ML learning
+    if ML_AVAILABLE:
+        try:
+            learner.log_command(command, category="general")
+        except Exception:
+            pass
 
     # Pure social message (hello / thanks / how are you): instant reply, no browser
     if _current_route.get("quick_reply"):

@@ -31,6 +31,14 @@ def test_bad_or_shaky_answers_downgrade_to_chat():
     assert ir.route("close the door")["intent"] == "chat"
 
 
+def test_ignore_needs_to_be_sure_and_never_applies_when_jarvis_is_named():
+    _fake({"intent": "ignore", "confidence": 0.95})
+    assert ir.route("haan main kal aa raha hun")["intent"] == "ignore"
+    assert ir.route("jarvis main kal aa raha hun")["intent"] == "chat"
+    _fake({"intent": "ignore", "confidence": 0.7})
+    assert ir.route("how do i")["intent"] == "chat"
+
+
 def test_ai_unavailable_returns_none_so_keywords_take_over():
     ir._cache.clear()
     ir._call_groq = lambda p: None
