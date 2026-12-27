@@ -1,5 +1,5 @@
 """
-Check training/router_examples.csv before any training.  Run:  python training/check_examples.py
+Check the training and test commands before any training.  Run:  python training/check_examples.py
 Offline: no AI call, and the instant commands are only matched, never carried out.
 """
 
@@ -7,6 +7,7 @@ import csv
 import os
 import sys
 from collections import Counter
+from difflib import SequenceMatcher
 from unittest.mock import MagicMock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -80,6 +81,20 @@ def check(rows, seen=None, name="example"):
     return errors
 
 
+def near_copies(test, train):
+    """Test commands almost identical to a training one: they would make the score look too good."""
+    found = []
+    for t in test:
+        a = ir._norm(t["command"])
+        for r in train:
+            b = ir._norm(r["command"])
+            x, y = set(a.split()), set(b.split())
+            if len(x & y) / len(x | y) >= 0.7 or SequenceMatcher(None, a, b).ratio() >= 0.85:
+                found.append(f"  {t['command']!r} ~ {r['command']!r}")
+                break
+    return found
+
+
 def load(name):
     with open(os.path.join(HERE, name), encoding="utf-8-sig", newline="") as f:
         reader = csv.DictReader(f)
@@ -90,7 +105,8 @@ def load(name):
 
 def main():
     seen, errors = {}, []       # shared, so a test command can't also be a training command
-    for name, minimum in (("router_examples.csv", MIN_PER_INTENT), ("router_test.csv", 1)):
+    for name, minimum in (("router_examples.csv", MIN_PER_INTENT), ("router_test.csv", 1),
+                          ("router_test_2.csv", 1)):
         rows = load(name)
         errors += check(rows, seen, name)
         counts = Counter(r["intent"] for r in rows)
@@ -99,8 +115,10 @@ def main():
         thin = [f"{i} ({counts[i]})" for i in ir.INTENTS if counts[i] < minimum]
         if thin:
             print(f"  need at least {minimum}: " + ", ".join(thin))
+    if copies := near_copies(load("router_test_2.csv"), load("router_examples.csv")):
+        print(f"{len(copies)} test commands are too close to training ones:\n" + "\n".join(copies))
     print("\n".join(errors) or "No mistakes found.")
-    return 1 if errors else 0
+    return 1 if errors or copies else 0
 
 
 if __name__ == "__main__":

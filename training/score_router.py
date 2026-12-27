@@ -1,5 +1,5 @@
 """
-Score JARVIS's current Groq router on training/router_test.csv (made-up commands only).
+Score JARVIS's current Groq router on training/router_test_2.csv (made-up commands only).
 Run:  python training/score_router.py <label>      (use a new label after changing the prompt)
 Needs no GPU. Uses your Groq key and free daily allowance. Safe to stop and rerun: it carries on.
 Groq's free plan allows about 100 router requests a day, so one full run uses up nearly all of them.
@@ -18,6 +18,7 @@ from dotenv import load_dotenv
 
 load_dotenv(os.path.join(os.path.dirname(HERE), ".env"))
 MODEL = os.getenv("ROUTER_MODEL", "").strip() or ir._PREFERRED_MODELS[0]
+TEST = "router_test_2.csv"
 LABEL = sys.argv[1] if len(sys.argv) > 1 else "latest"      # one result file per version you compare
 OUT = os.path.join(HERE, "results", f"{MODEL.replace('/', '_')}-{LABEL}.json")
 
@@ -40,7 +41,7 @@ def call_one_model(prompt):
 
 
 def main():
-    rows = load("router_test.csv")
+    rows = load(TEST)
     results = {}
     if os.path.exists(OUT):
         with open(OUT, encoding="utf-8") as f:

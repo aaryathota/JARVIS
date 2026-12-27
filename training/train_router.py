@@ -1,5 +1,5 @@
 """
-Teach a small model to route JARVIS commands, then score it on router_test.csv. Made for Colab's T4 GPU:
+Teach a small model to route JARVIS commands, then score it on both test files. Made for Colab's T4 GPU:
 
     !git clone -q https://github.com/aaryathota/JARVIS
     !pip -q install trl peft
@@ -84,15 +84,17 @@ def main():
     tok.save_pretrained(OUT)
 
     os.environ["INTENT_ROUTER"] = "on"
-    rows, answers, seconds = load("router_test.csv"), [], []
-    for row in rows:
-        start = time.time()
-        answers.append(ask(model, tok, row))
-        seconds.append(time.time() - start)
     os.makedirs(os.path.join(HERE, "results"), exist_ok=True)
-    with open(os.path.join(HERE, "results", "trained.json"), "w", encoding="utf-8") as f:
-        json.dump({r["command"]: a for r, a in zip(rows, answers)}, f, indent=1, ensure_ascii=False)
-    report(f"Trained {BASE}", rows, answers, seconds)
+    # router_test_2 is the one that counts: the later examples were written after seeing router_test's mistakes
+    for test in ("router_test.csv", "router_test_2.csv"):
+        rows, answers, seconds = load(test), [], []
+        for row in rows:
+            start = time.time()
+            answers.append(ask(model, tok, row))
+            seconds.append(time.time() - start)
+        with open(os.path.join(HERE, "results", "trained-" + test[:-4] + ".json"), "w", encoding="utf-8") as f:
+            json.dump({r["command"]: a for r, a in zip(rows, answers)}, f, indent=1, ensure_ascii=False)
+        report(f"Trained {BASE}, {test}:", rows, answers, seconds)
 
 
 if __name__ == "__main__":
