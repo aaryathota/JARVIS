@@ -14,6 +14,7 @@ from ctypes import wintypes
 
 PRIVATE = ["exodus", "metamask", "bitwarden", "1password", "keepass", "lastpass", "dashlane", "authenticator",
            "password", "net banking", "netbanking", "bank", "credentials", ".env"]     # the robot's settings change these
+_user32 = ctypes.WinDLL("user32") if os.name == "nt" else None        # our own copy, so declaring functions here affects nobody else
 before_capture = after_capture = lambda: None                   # the robot steps out of the picture
 
 _ASKS = re.compile(
@@ -31,13 +32,13 @@ def wants(command):
 
 def _title(hwnd):
     text = ctypes.create_unicode_buffer(300)
-    ctypes.windll.user32.GetWindowTextW(hwnd, text, 300)
+    _user32.GetWindowTextW(hwnd, text, 300)
     return text.value
 
 
 def _showing(hwnd):
     """Can any part of this window be seen? (checks a grid of points, so covered windows don't count)"""
-    user, r = ctypes.windll.user32, wintypes.RECT()
+    user, r = _user32, wintypes.RECT()
     user.GetWindowRect(hwnd, ctypes.byref(r))
     w, h = r.right - r.left, r.bottom - r.top
     user.WindowFromPoint.argtypes, user.WindowFromPoint.restype = [wintypes.POINT], wintypes.HWND
@@ -48,7 +49,7 @@ def _showing(hwnd):
 
 def private_window():
     """The name of a private window that is visible, or ''"""
-    user, found = ctypes.windll.user32, []
+    user, found = _user32, []
 
     @ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
     def check(hwnd, _):
@@ -65,7 +66,7 @@ def private_window():
 def capture():
     """(picture of the monitor with the window you're using, that window's title)"""
     from PIL import ImageGrab
-    user = ctypes.windll.user32
+    user = _user32
 
     class MonitorInfo(ctypes.Structure):
         _fields_ = [("size", wintypes.DWORD), ("monitor", wintypes.RECT), ("work", wintypes.RECT), ("flags", wintypes.DWORD)]

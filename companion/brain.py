@@ -1,23 +1,30 @@
 """
-Runs the existing JARVIS (main.py) on its own thread, for the robot.
+Runs the existing JARVIS (main.py) for the robot.
 
-Voice and typed text go through the same main.process_audio(); nothing is re-implemented here. This file only decides
-when the microphone is open, turns terminal input() questions into questions in the panel, and reports what happens
-through tell(kind, data).
+The brain thread only listens. Each command goes to main.process_audio() on a thread of its own (see tasks.py), so he keeps
+hearing you while he works. This file decides when the microphone is open, hands questions (input() and listen() inside a
+command) to you and the answer back to the command that asked, and reports what happens through tell(kind, data).
 """
 
 import builtins
 import os
+import queue
 import re
 import threading
+import time
 import traceback
 
 import jarvis_events
+import tasks
 from companion import mood
 
-_POLITE = r"(?:(?:hey |ok |okay )?jarvis[, ]+)?(?:please )?"
+_POLITE = r"(?:(?:hey |ok |okay )?jarvis[, ]+)?(?:(?:can|could|will) you )?(?:please )?"
+_CREW = r"(?:(?:all )?(?:of )?(?:my|the|your) )?(?:agents?|crew)"
+_NAMES = "|".join(tasks.AGENTS)
 _OWN = [                                                     # commands about the robot himself
-    (r"(?:stop|cancel|stop (?:talking|it|that)|cancel (?:it|that)|be quiet|shut up|never ?mind)", "stop"),
+    (r"(?:stop|cancel)(?: jarvis)?|(?:stop (?:talking|it|that)|cancel (?:it|that)|be quiet|shut up|never ?mind)", "stop"),
+    (rf"(?:stop|cancel) (?:everything|all(?: (?:the )?tasks)?)|stop {_CREW}", "stop_all"),
+    (rf"(?:stop|cancel) (?:the )?(?:{_NAMES})(?: agent)?", "stop_agent"),
     (r"(?:go to sleep|take a nap|go to bed|sleep now|rest now)", "sleep"),
     (r"wake up", "wake"),
     (r"(?:do not disturb|be silent|quiet mode)(?: on)?|don'?t disturb me", "quiet"),
@@ -26,7 +33,20 @@ _OWN = [                                                     # commands about th
     (r"(?:open|show)(?: me)? your settings", "settings"),
     (r"(?:open|show)(?: me)? your memory(?: page)?", "memory"),
     (r"(?:jump|wave|spin|stretch|giggle|nod)(?: for me)?|say hi|do a (?:jump|spin|trick)", "trick"),
+    (rf"(?:run|start|call|summon|spawn|show|wake(?: up)?|bring(?: out)?|launch|deploy|activate|get)(?: me)? {_CREW}(?: out| up| here)?"
+     r"|agents assemble", "agents"),
+    (rf"(?:hide|dismiss|close|put away|send(?: away| home)?) {_CREW}(?: home| away)?", "agents_home"),
+    (rf"(?:what (?:are|is) (?:you|{_CREW}) (?:doing|working on)|what'?s running)(?: (?:right )?now)?", "status"),
+    (r"come (?:here|to me|over here)", "come"),
+    (r"(?:go|walk|roam|run|wander) around(?: (?:my|the) (?:screen|laptop|desktop))?|explore", "roam"),
+    (r"go (?:home|to your (?:corner|place|spot))", "home"),
 ]
+
+
+def own_command(text):
+    """The name of the command about the robot himself, or None"""
+    text = text.lower().strip(" .!?")
+    return next((name for pattern, name in _OWN if re.fullmatch(_POLITE + f"(?:{pattern})(?: please)?", text)), None)
 
 
 class Brain:
@@ -35,50 +55,56 @@ class Brain:
         self.main = self.voice = None
         self.asleep = False
         self.mode = "always"
+        self._asker = None
         self.talk = threading.Event()               # the push-to-talk key was pressed
-        self.busy = self.asking = False
+        self._floor = threading.Lock()              # one question at a time
+        self._answers = None                        # where a typed answer goes while a question is in the panel
+        self._ears = None                           # where the next phrase goes while a command asked something aloud
         self._heard = None
-        self._reset()
         jarvis_events.on(self._event)
 
-    def _reset(self):
-        self.intent, self.replies, self.details = "", [], []
-        self.ignored = self.shown = False
+    @property
+    def asking(self):
+        return self._answers is not None
+
+    @property
+    def busy(self):
+        return any(not t.answered for t in tasks.running())
 
     # ------------------------------------------------------------ what JARVIS reports
     def _event(self, kind, data):
-        mine = threading.current_thread() is getattr(self, "thread", None)
+        task = tasks.current()
         if kind == "heard":
             self._heard = data["text"]
-        elif kind == "intent" and mine:
-            self.intent = data["name"]
-            self.ignored = data["name"] == "ignore"
-            if not self.ignored:
-                self._show_user()
+        elif kind == "intent" and task:
+            task.intent, task.ignored = data["name"], data["name"] == "ignore"
+            if not task.ignored:
+                self._show_user(task)
                 self.tell("intent", {"name": data["name"]})
+                tasks.changed()
             return
         elif kind == "say":
             if threading.current_thread().name == "persona":
                 return
-            if mine:
-                self._show_user()
-                self.replies.append(data["text"])
+            asked = bool(task) and not task.answered         # False: a reminder, an alert, or a job ending by itself
+            if asked:
+                self._show_user(task)
+                task.replies.append(data["text"])
             self._log("jarvis", data["text"])
-            self.tell("say", {"text": data["text"], "asked": mine and self.busy})
+            self.tell("say", {"text": data["text"], "asked": asked})
             return
         elif kind == "log":
-            if mine and self.busy and data["line"].strip():
-                self.details = (self.details + [data["line"]])[-60:]
+            if task and data["line"].strip():
+                task.details = (task.details + [data["line"]])[-60:]
             return
         self.tell(kind, data)
 
-    def _show_user(self):
+    def _show_user(self, task):
         """Spoken words appear in the chat once it is clear they were meant for JARVIS"""
-        if self.busy and not self.shown:
-            self.shown = True
-            text = f"Read {os.path.basename(self.text[6:])}" if self.text.startswith("\0file:") else self.text
-            self._log("user", text)
-            self.tell("user", {"text": text})
+        if not task.shown:
+            task.shown = True
+            self._log("user", task.text)
+            self.tell("user", {"text": task.text})
 
     @staticmethod
     def _log(role, text):
@@ -103,13 +129,19 @@ class Brain:
             return
         self.main, self.voice = main, voice
         voice.should_stop = lambda forced: self.asleep or (self.talk.is_set() and not forced)
+        voice.other_listener = lambda: self._listen_for_task if tasks.current() else None
         main.on_shutdown = lambda: self.tell("quit", {})
         builtins.input = self.ask
         main.start_services(run_plan)
         self.tell("ready", {})
         while main.RUNNING:
             self._heard = None
-            text = self._next()
+            try:
+                text = self._next()
+            except Exception as e:                   # the listening loop must survive anything
+                print(f"[MIC] {type(e).__name__}: {e}")
+                time.sleep(.5)
+                continue
             if text and text.strip():
                 self._do(text, spoken=text == self._heard)
 
@@ -121,45 +153,56 @@ class Brain:
                 return self.voice.listen(push_to_talk=True)
             finally:
                 self.tell("talk", {"on": False})
-        if self.asleep or self.mode == "push" or self.voice.MUTED:
+        if self.asleep or self.voice.MUTED or (self.mode == "push" and not self._ears):
             try:
-                return self.voice.typed.get(timeout=0.15)
-            except Exception:
+                return self.voice.typed.get(timeout=0.1)
+            except queue.Empty:
                 return ""
         return self.voice.listen()
 
     def _do(self, text, spoken):
+        """Start a command. Returns at once; the task works on its own thread."""
         import control
-        self._reset()
-        self.text, self.busy = text, True
-        if not spoken:
-            self._show_user()
-        own = next((name for pattern, name in _OWN if re.fullmatch(_POLITE + f"(?:{pattern})", text.lower().strip(" .!?"))), None)
+        control.clear_cancel()
+        own = own_command(text)
         if own:
-            self._show_user()
-            self.busy = False
+            self._log("user", text)
+            self.tell("user", {"text": text})
             self.tell("own", {"name": own, "text": text.lower()})
             return
-        self.tell("command", {"text": text})
-        crashed = False
-        control.clear_cancel()
+        ears = self._ears
+        if ears:                                     # a command asked you something aloud: this is the answer
+            ears.put(text)
+            return
+        if any(t.text.lower() == text.lower() for t in tasks.running() if not t.answered):
+            self.tell("line", {"text": "Already on that one."})
+            return
+        file = text[6:] if text.startswith("\0file:") else ""
+        tasks.start(f"Read {os.path.basename(file)}" if file else text, lambda: self._work(text, file, spoken),
+                    "reading" if file else "")
+
+    def _work(self, text, file, spoken):
+        import control
+        task, crashed = tasks.current(), False
+        if not spoken:
+            self._show_user(task)
         try:
-            if text.startswith("\0file:"):
+            if file:
                 import skills
-                skills.read_file(text[6:], self.main.speak)
+                skills.read_file(file, self.main.speak)
             else:
                 self.main.process_audio(text)
         except control.Cancelled:
-            control.cancel_event.set()
+            task.cancel.set()
             self.tell("line", {"text": "Okay, cancelled."})
         except Exception:
             traceback.print_exc()
             crashed = True
-        self.busy = False
-        result = mood.outcome(self.intent, self.replies, crashed, control.is_cancelled())
-        self.tell("done", {"result": result, "ignored": self.ignored, "replied": bool(self.replies), "crashed": crashed})
-        if self.replies and not self.ignored and self.intent in ("chat", "", "unknown", "suggestions", "decision"):
-            threading.Thread(target=self._learn, args=(text,), name="learn", daemon=True).start()
+        task.answered = True
+        result = mood.outcome(task.intent, task.replies, crashed, task.cancel.is_set())
+        self.tell("done", {"result": result, "ignored": task.ignored, "crashed": crashed, "agent": task.agent})
+        if task.replies and not task.ignored and not file and task.intent in ("chat", "", "unknown", "suggestions", "decision"):
+            self._learn(text)
 
     def _learn(self, text):
         try:
@@ -172,8 +215,10 @@ class Brain:
     # ------------------------------------------------------------ from the robot's windows
     def send(self, text):
         """A typed command, or the answer to a question JARVIS is asking"""
-        if re.fullmatch(_POLITE + f"(?:{_OWN[0][0]})", text.lower().strip(" .!?")) and (self.busy or self.asking):
-            self.cancel()                            # don't wait in line behind the thing it should stop
+        if own_command(text) == "stop" and (self.busy or self.asking):
+            self.cancel()
+        elif self.asking:
+            self._answers.put(text)
         elif self.voice:
             self.voice.type_in(text)
 
@@ -186,35 +231,76 @@ class Brain:
         if self.voice:
             self.voice.finish_phrase()
 
-    def cancel(self):
+    def cancel(self, which=""):
+        """Stop a task: "all", an agent's name, a task number, or (nothing said) the one talking, else the newest"""
         import control
         import utils
-        control.request_cancel()
+        running, talking = tasks.running(), utils.speaker if utils.SPEAKING else None
+        was_talking = utils.SPEAKING
         utils.stop_speaking()
-        if self.asking:
-            self.voice.typed.put(None)
+        control.request_cancel() if not running else None
+        if which == "all":
+            stop = running
+        elif which:
+            stop = [t for t in running if which in (t.agent, t.id)]
+        elif self.asking or self._ears:
+            stop = [t for t in running if t is self._asker]
+        elif was_talking:                            # he was only telling you something: be quiet, keep working
+            stop = [talking] if talking in running and not talking.answered else []
+        else:
+            stop = running[-1:]
+        for task in stop:
+            tasks.cancel(task)
+        return stop
+
+    def _wait(self, answers, seconds, more=lambda: False):
+        """The answer, or None after that many quiet seconds. Cancelling the command ends the wait at once."""
+        import control
+        until = time.monotonic() + seconds
+        while time.monotonic() < until or more():
+            try:
+                return answers.get(timeout=0.05)
+            except queue.Empty:
+                if control.is_cancelled():
+                    raise control.Cancelled from None
+        return None
+
+    def _take_floor(self):
+        import control
+        while not self._floor.acquire(timeout=0.1):
+            if control.is_cancelled():
+                raise control.Cancelled
+        self._asker = tasks.current()
+
+    def _listen_for_task(self):
+        """listen() inside a command: the next phrase you say, or type, is its answer"""
+        self._take_floor()
+        try:
+            self._ears = queue.Queue()
+            return self._wait(self._ears, 7, self.voice.hearing) or ""
+        finally:
+            self._ears = None
+            self._floor.release()
 
     def ask(self, prompt=""):
         """Replaces input(): the question appears in the panel, with what was printed before it. Only typed answers
         count, so something overheard can never confirm sending an email. Cancel, or no answer, stops the command."""
         import control
-        typed, held = self.voice.typed, []
-        while not typed.empty():                     # commands typed earlier aren't the answer
-            held.append(typed.get())
-        details, self.details = [d for d in self.details if not re.match(r"\s*(?:\[[A-Z]|[=\-─]{5})", d)], []
+        self._take_floor()
+        task = self._asker
+        details = [d for d in (task.details if task else []) if not re.match(r"\s*(?:\[[A-Z]|[=\-─]{5})", d)]
+        if task:
+            task.details = []
         question = re.sub(r"^[^\w]+", "", str(prompt)).strip().rstrip(":").strip() or "What should I use?"
-        self.asking = True
+        self._answers = queue.Queue()
         self.tell("question", {"text": question, "details": "\n".join(list(dict.fromkeys(details))[-24:])})
         try:
-            answer = typed.get(timeout=240)
-        except Exception:
-            answer = None
-            self.tell("line", {"text": "I didn't get an answer, so I left it."})
+            answer = self._wait(self._answers, 240)
         finally:
-            self.asking = False
+            self._answers = None
+            self._floor.release()
             self.tell("answered", {})
-            for text in held:
-                typed.put(text)
         if answer is None:
+            self.tell("line", {"text": "I didn't get an answer, so I left it."})
             raise control.Cancelled
         return answer

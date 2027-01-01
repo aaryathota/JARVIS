@@ -1,27 +1,33 @@
 """
-The desktop companion. Qt runs on the main thread; JARVIS itself (main.py) runs on the brain thread of the same process.
-Everything the brain reports arrives in Companion.hear(), which updates the robot's mood, the bubble and the open pages.
+The desktop companion. Qt runs on the main thread; JARVIS itself (main.py) runs on other threads of the same process.
+Everything they report goes into a plain queue that the main thread empties into Companion.hear(). Other threads never touch
+Qt, not even to emit a signal: doing that from several threads is what crashed him.
 """
 
 import json
 import math
 import os
+import queue
 import random
 import sys
 import threading
 import time
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 
-from PySide6.QtCore import QObject, QPoint, QTimer, Qt, Signal
+from PySide6.QtCore import QObject, QPoint, QTimer, Qt
 from PySide6.QtGui import QAction, QActionGroup, QCursor, QGuiApplication, QIcon
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QMessageBox, QSystemTrayIcon
 
 import instance
+import tasks
+from companion import mood as moods
 from companion import settings as store
 from companion import windows
 from companion.brain import Brain
+from companion.crew import Crew
 from companion.hotkeys import Hotkeys, show
-from companion.lines import line
+from companion.lines import about, line
 from companion.mood import Mood
 from companion.services import Services
 
@@ -30,8 +36,6 @@ EDGE = 46                                            # closer than this to an ed
 
 
 class Companion(QObject):
-    heard = Signal(str, object)                      # from any thread to the window thread
-
     def __init__(self, app, run_plan=True):
         super().__init__()
         self.app, self.settings, self.mood = app, store.load(), Mood()
@@ -40,13 +44,14 @@ class Companion(QObject):
         self.petting = self.next_idle = 0
         self.hidden_for_full_screen = False
         self.home = None
+        self._then, self._flying = None, False
+        self.inbox = queue.SimpleQueue()
         self._voices = None
 
-        self.brain = Brain(lambda kind, data: self.heard.emit(kind, data))
-        self.heard.connect(self.hear)
+        self.brain = Brain(self.later)
         self.services = Services(self)
         self.pool = ThreadPoolExecutor(4, thread_name_prefix="window")
-        self.bridge = windows.Bridge(self.services, self.pool)
+        self.bridge = windows.Bridge(self.services, self.pool, self.later)
         self.web = windows.Web(self)
         self.panel = self.centre = None
 
@@ -58,23 +63,29 @@ class Companion(QObject):
         self.robot.dropped.connect(self._dropped)
         self.robot.files.connect(self._files)
         self.robot.hover.connect(self._hover)
+        self.robot.twice.connect(lambda: self.robot.js("gesture", "dance"))
+        self.robot.glide.finished.connect(self._landed)
         self.bubble = windows.Bubble()
         self.bubble.anchor = self.robot
         self.bubble.pressed.connect(self._bubble_button)
         self.bubble.opened.connect(lambda: self.open_panel())
+        self.crew = Crew(self.robot, self._still)
+        self.crew.talk.connect(self._agent_clicked)
         self.robot.set_size(self.settings["size"])
         self._restore_place()
         app.screenRemoved.connect(lambda _: QTimer.singleShot(400, self._restore_place))
         app.primaryScreen().availableGeometryChanged.connect(lambda _: QTimer.singleShot(400, self._restore_place))
 
         self._tray()
-        self.keys = Hotkeys(lambda name: self.heard.emit("key", name), lambda name: self.heard.emit("key_up", name))
+        self.keys = Hotkeys(lambda name: self.later("key", name), lambda name: self.later("key_up", name))
         self._set_keys()
-        threading.Thread(target=instance.wait_for_toggles, args=(lambda: self.heard.emit("key", "key_toggle"),), daemon=True).start()
+        threading.Thread(target=instance.wait_for_toggles, args=(lambda: self.later("key", "key_toggle"),), daemon=True).start()
         self._apply_settings()
 
         self.leave_controls = QTimer(self, singleShot=True, interval=650, timeout=self._hide_controls)
         self.show_controls = QTimer(self, singleShot=True, interval=220, timeout=lambda: self.bubble.show_controls(self._may_bubble()))
+        self.post = QTimer(self, interval=15, timeout=self._read_inbox)
+        self.post.start()
         self.fast = QTimer(self, interval=40, timeout=self._fast)
         self.slow = QTimer(self, interval=1000, timeout=self._slow)
         self.fast.start()
@@ -84,11 +95,29 @@ class Companion(QObject):
         self.brain.start(run_plan)
 
     # ------------------------------------------------------------ what JARVIS reports
+    def later(self, kind, data):
+        """From any thread: hand something to the window thread"""
+        self.inbox.put((kind, data))
+
+    def _read_inbox(self):
+        for _ in range(200):
+            try:
+                kind, data = self.inbox.get_nowait()
+            except queue.Empty:
+                return
+            try:
+                self.hear(kind, data)
+            except Exception:                         # one bad message must not stop the rest
+                traceback.print_exc()
+
+    def _on_reply(self, answer):
+        self.bridge.reply.emit(*answer)
+
     def hear(self, kind, data):
         handler = getattr(self, "_on_" + kind, None)
         if handler:
             handler(data)
-        if kind not in ("level", "word", "key", "key_up", "mic"):
+        if kind not in ("level", "word", "key", "key_up", "mic", "reply"):
             self.show_mood()
 
     def _on_ready(self, _):
@@ -121,33 +150,32 @@ class Companion(QObject):
         self.bubble.wave.feed(level)
         if self.panel and self.panel.up:
             self.push("level", round(level, 2))
-        recognizer = sys.modules["voice"].recognizer
-        if self.mood.talk_key or (recognizer and data["value"] > max(300, recognizer.energy_threshold)):
+        if data["speech"] or self.mood.talk_key:
             self.mood.hear()
 
     def _on_user(self, data):
         self.mood.touch()
         self.push("user", data)
 
-    def _on_command(self, _):
-        self.mood.command = ""
-        self.push("busy", True)
+    def _on_tasks(self, data):
+        doing = [t for t in data["list"] if not t["answered"]]
+        self.mood.command = doing[-1]["intent"] if doing else None
+        self.crew.show_tasks(data["list"])
+        self.push("tasks", data["list"])
+        self.push("busy", bool(doing))
 
     def _on_intent(self, data):
-        was, self.mood.command = self.mood.state(), data["name"]
-        now = self.mood.state()
-        if now in ("researching", "working") and now != was:
-            self.persona(now)
+        for kind, intents in (("researching", moods.RESEARCHING), ("working", moods.WORKING)):
+            if data["name"] in intents:
+                self.persona(kind)
 
     def _on_done(self, data):
-        self.mood.command = None
         if data["result"]:
             self.mood.flash(data["result"], {"happy": 2.4, "error": 4, "confused": 3.2}[data["result"]])
             if data["result"] == "happy":
                 self.robot.js("gesture", "nod")
         if data["crashed"]:
             self.bubble_say("Something broke while I did that. The log has the details.")
-        self.push("busy", False)
 
     def _on_say(self, data):
         if not data["asked"]:                         # a reminder, an alert, or a job finishing by itself
@@ -202,9 +230,23 @@ class Companion(QObject):
 
     def _on_own(self, data):
         name = data["name"]
-        if name == "stop":
-            self.brain.cancel()
+        if name in ("stop", "stop_all", "stop_agent"):
+            which = {"stop": "", "stop_all": "all"}.get(name) if name != "stop_agent" else next(a for a in tasks.AGENTS if a in data["text"].split())
+            stopped = self.brain.cancel(which)
             self.robot.js("gesture", "nod")
+            if stopped:
+                self.bubble_say("Stopped: " + ", ".join(t.text for t in stopped))
+        elif name == "agents":
+            self.call_agents()
+        elif name == "agents_home":
+            self.crew.send_home()
+            self.tell_user("Good work, everyone. Off you go.")
+        elif name == "status":
+            self.tell_user(self._status())
+        elif name == "come":
+            self._come()
+        elif name == "roam":
+            self.roam()
         elif name == "trick":
             word = next((w for w in ("jump", "spin", "stretch", "giggle", "nod") if w in data["text"]), "wave")
             self.robot.js("gesture", word)
@@ -214,12 +256,36 @@ class Companion(QObject):
         else:
             self._on_ui((name, None))
 
+    def call_agents(self):
+        self.crew.call_out()
+        self.robot.js("gesture", "jump")
+        self.tell_user("Agents, assemble!")
+
+    def _agent_clicked(self, name):
+        if name and not any(t["agent"] == name for t in self.crew.tasks):
+            self.crew.agents[name].happy_until = time.monotonic() + 1.2
+        else:
+            self.open_panel()
+
+    def _status(self):
+        running = tasks.running()
+        if not running:
+            return "Nothing right now. What do you need?"
+        who = [f"{tasks.AGENTS[t.agent][0] if t.agent else 'I'} {'has' if t.agent else 'have'} {t.text}" for t in running]
+        return f"{len(running)} thing{'s' if len(running) > 1 else ''} running. " + ". ".join(who) + "."
+
+    def tell_user(self, text):
+        """An answer about the robot himself: shown, and spoken"""
+        self.bubble_say(text)
+        self.push("line", text)
+        self._speak(text)
+
     def _on_quit(self, _):
         self.quit()
 
     # ------------------------------------------------------------ requests from pages, tray and keys
     def ui(self, name, value=None):
-        self.heard.emit("ui", (name, value))
+        self.later("ui", (name, value))
 
     def _on_ui(self, request):
         name, value = request
@@ -256,7 +322,7 @@ class Companion(QObject):
         elif name == "set":
             self._change(*value)
         elif name == "capture":
-            windows.hide_from_capture([self.robot, self.bubble, self.panel, self.centre], value[0])
+            windows.hide_from_capture([self.robot, self.bubble, self.panel, self.centre, *self.crew.windows()], value[0])
             QTimer.singleShot(60 if value[0] else 0, value[1].set)
 
     def _on_key(self, name):
@@ -275,10 +341,6 @@ class Companion(QObject):
             return
         if self.mood.asleep:
             self.wake(greet=False)
-        if self.brain.busy and not self.question:
-            import utils
-            utils.stop_speaking()
-            self.push("line", "Still working on the last one. Stop it first, or wait a moment.")
         self.brain.press_to_talk()
         self.mood.touch()
 
@@ -296,6 +358,7 @@ class Companion(QObject):
         if self._may_bubble():
             self.bubble.say(line("sleep"), 2.6)
         self.close_panel()
+        self.crew.send_home()
         self._refresh_mic()
         self.show_mood()
 
@@ -313,7 +376,7 @@ class Companion(QObject):
         self.show_mood()
 
     def _may_speak(self):
-        if threading.current_thread().name == "brain":
+        if tasks.current() and not tasks.current().answered:       # you asked for this
             return not self.mood.asleep
         return not self.mood.asleep and not self.settings["quiet"] and not self.hidden_for_full_screen
 
@@ -398,6 +461,8 @@ class Companion(QObject):
     def _dragging(self, on):
         self.mood.dragging = on
         if on:
+            self._then, self._flying = None, False
+            self.robot.put("drift", 0)
             self.bubble.show_controls(False)
             self.bubble.say_nothing()
         self.show_mood()
@@ -445,24 +510,72 @@ class Companion(QObject):
         return self.settings["movement"] == "still" or _windows_animations_off()
 
     def _idle_life(self):
-        """Now and then, when nothing happens, he does something small"""
-        now = time.monotonic()
-        if self.mood.state() not in ("idle", "sleepy") or self._still() or self.settings["energy"] < .1:
-            self.next_idle = now + random.uniform(20, 50)
+        """Now and then, when nothing happens: a gesture, a trip across the screen, a look at what you're doing"""
+        now, state = time.monotonic(), self.mood.state()
+        if (state not in ("idle", "sleepy") or self.robot._over or self._flying or self.bubble.controls or self._still()
+                or self.settings["energy"] < .1 or self.panel and self.panel.up or self.hidden_for_full_screen):
+            self.next_idle = max(self.next_idle, now + random.uniform(6, 14))
             return
         if now < self.next_idle:
             return
-        self.next_idle = now + random.uniform(25, 80) / max(.35, self.settings["energy"])
-        if self.mood.state() == "sleepy":
+        self.next_idle = now + random.uniform(12, 32) / max(.35, self.settings["energy"])
+        if state == "sleepy":
             self.robot.js("gesture", "yawn")
-        elif self.settings["movement"] == "playful" and random.random() < .4 and not (self.panel and self.panel.up):
-            away = self.robot.pos() != self.home
-            area = self.robot.screen().availableGeometry()
-            step = random.randint(110, 280) * (-1 if self.home.x() > area.center().x() else 1)
-            self.robot.js("gesture", "jump")
-            self.robot.travel(self.home if away else self.home + QPoint(step, 0), 1500)
+            self._fly(self.home)
+        elif self.settings["movement"] == "playful" and random.random() < .6:
+            self.roam()
         else:
-            self.robot.js("gesture", random.choice(["stretch", "peek", "peek", "jump", "wave"]))
+            self.robot.js("gesture", random.choice(["stretch", "peek", "jump", "wave", "spin", "dance"]))
+
+    def roam(self):
+        """One trip: along the bottom, on top of your window, to the side to see what you're doing, or back home"""
+        area, wide, high = self.robot.screen().availableGeometry(), self.robot.width(), self.robot.height()
+        right, floor = area.right() - wide + 1, area.bottom() - high + 1
+        window = windows.front_window(self.robot.screen())
+        trips = ["floor", "floor", "screen", "screen"]
+        if window and window.top() - high > area.top() and window.width() > 2 * wide:
+            trips += ["top", "top"]
+        if self.robot.pos() != self.home:
+            trips += ["home", "home"]
+        trip = random.choice(trips)
+        if trip == "home":
+            self._fly(self.home)
+        elif trip == "floor":
+            self._fly(QPoint(random.randint(area.left(), right), floor), "wave" if random.random() < .3 else None)
+        elif trip == "top":
+            x = window.left() + int((window.width() - wide) * random.random())
+            self._fly(QPoint(min(max(x, area.left()), right), window.top() - high + 8), "stretch")
+        else:
+            x = area.left() if self.robot.x() < area.center().x() else right
+            self._fly(QPoint(x, area.top() + int((area.height() - high) * random.uniform(.35, .7))), "read",
+                      about(windows.front_title()) if random.random() < .45 else "")
+
+    def _come(self):
+        """To the mouse"""
+        at, area = QCursor.pos(), (QGuiApplication.screenAt(QCursor.pos()) or self.robot.screen()).availableGeometry()
+        x = at.x() + 26 if at.x() + 26 + self.robot.width() < area.right() else at.x() - self.robot.width() - 26
+        y = min(max(at.y() - self.robot.height() // 2, area.top()), area.bottom() - self.robot.height())
+        self._fly(QPoint(x, y), "wave", "Here I am!", speed=620)
+
+    def _fly(self, to, gesture=None, words="", speed=190):
+        way = to - self.robot.pos()
+        far = math.hypot(way.x(), way.y())
+        self._then, self._flying = (gesture, words), True
+        if far < 4 or self._still():
+            self.robot.travel(to, 0)
+            self._landed()
+            return
+        self.robot.put("drift", round(max(-1, min(1, way.x() / max(60, far))), 2))
+        self.robot.travel(to, int(min(7000, max(750, far / speed * 1000))))
+
+    def _landed(self):
+        self.robot.put("drift", 0)
+        then, self._then, self._flying = self._then, None, False
+        self.robot.js("facing", .35 if self.robot.geometry().center().x() > self.robot.screen().availableGeometry().center().x() else -.35)
+        if then and then[0]:
+            self.robot.js("gesture", then[0])
+        if then and then[1] and self.settings["talkative"] and not self.settings["quiet"]:
+            self.bubble_say(then[1])
 
     # ------------------------------------------------------------ timers
     def _fast(self):
@@ -486,6 +599,7 @@ class Companion(QObject):
         if covered != self.hidden_for_full_screen:
             self.hidden_for_full_screen = covered
             self.robot.setVisible(not covered)
+            self.crew.hide_all(covered)
             if covered:
                 self.bubble.hide()
                 self.close_panel()
@@ -504,6 +618,7 @@ class Companion(QObject):
             return
         before, self.job = self.job, short
         self.mood.job = job["running"]
+        self.crew.steps = job["step"] if job["running"] else ""
         if before and before["running"] and not job["running"]:
             if job["result"]:
                 self.mood.flash("happy", 4)
@@ -550,7 +665,7 @@ class Companion(QObject):
 
     def snapshot(self):
         return {"ready": self.ready, "broken": self.broken, "mood": self.mood.state(), "asleep": self.mood.asleep, "mic": self.mic(),
-                "busy": self.brain.busy, "question": self.question, "job": self.job, "welcomed": self.settings["welcomed"],
+                "busy": self.brain.busy, "tasks": [t.public() for t in tasks.running()], "question": self.question, "job": self.job, "welcomed": self.settings["welcomed"],
                 "listen": self.settings["listen"], "quiet": self.settings["quiet"], "keys": self.keys_status()}
 
     def mic(self):
@@ -618,7 +733,9 @@ class Companion(QObject):
         return self._voices
 
     def _set_keys(self):
-        self.key_state = self.keys.set({k: self.settings[k] for k in ("key_toggle", "key_talk", "key_panel")})
+        self.link_has_key = _shortcut_has_key(self.settings["key_toggle"])
+        self.key_state = self.keys.set({k: self.settings[k] for k in ("key_toggle", "key_talk", "key_panel")},
+                                       no_spare={"key_toggle"} if self.link_has_key else set())
 
     def keys_status(self):
         """{setting: {wanted, works, note}} for the settings page"""
@@ -626,8 +743,8 @@ class Companion(QObject):
         for name in ("key_toggle", "key_talk", "key_panel"):
             wanted, works = self.settings[name], self.key_state.get(name)
             note = ""
-            if name == "key_toggle" and not works and _shortcut_has_key(wanted):
-                works, note = wanted, "through the desktop shortcut"
+            if name == "key_toggle" and not works and self.link_has_key:
+                works, note = wanted, "through the JARVIS shortcut"
             elif works and works != wanted:
                 note = f"{show(wanted)} is used by another app"
             elif not works:
@@ -639,15 +756,17 @@ class Companion(QObject):
     def _tray(self):
         self.tray = QSystemTrayIcon(QIcon(os.path.join(HERE, "icon.ico")), self)
         self.menu = QMenu()
-        self.menu.setStyleSheet("QMenu{background:#fbfeff;color:#15394f;border:1px solid #bfe3f1;padding:6px;font:10pt 'Segoe UI Variable Text'}"
-                                "QMenu::item{padding:7px 26px 7px 14px;border-radius:6px}QMenu::item:selected{background:#dff3fb}"
-                                "QMenu::item:disabled{color:#5f7d8d}QMenu::separator{height:1px;background:#d6ebf4;margin:5px 8px}")
+        self.menu.setStyleSheet("QMenu{background:#fffdfe;color:#2f2a3c;border:1px solid #efd6e1;padding:6px;font:10pt 'Segoe UI Variable Text'}"
+                                "QMenu::item{padding:7px 26px 7px 14px;border-radius:6px}QMenu::item:selected{background:#dff7eb}"
+                                "QMenu::item:disabled{color:#7b728c}QMenu::separator{height:1px;background:#f6e7ee;margin:5px 8px}")
         self.sleep_action = self.menu.addAction("Sleep", lambda: self._on_key("key_toggle"))
         self.mic_action = self.menu.addAction("")
         self.mic_action.triggered.connect(self._toggle_mic)
         self.menu.addSeparator()
         self.menu.addAction("Open JARVIS", self.open_panel)
         self.menu.addAction("Control centre", lambda: self.open_centre())
+        self.agents_action = self.menu.addAction("", lambda: self.crew.send_home() if self.crew.out else self.call_agents())
+        self.menu.aboutToShow.connect(lambda: self.agents_action.setText("Send my agents home" if self.crew.out else "Run my agents"))
         self.quiet_action = self.menu.addAction("Do not disturb", lambda: self.change("quiet", not self.settings["quiet"]))
         self.quiet_action.setCheckable(True)
         self.menu.addAction("Settings", lambda: self.open_centre("settings"))
@@ -686,6 +805,7 @@ class Companion(QObject):
         self.stopping = True
         self.fast.stop()
         self.slow.stop()
+        self.crew.timer.stop()
         store.save(self.settings)
         if self.ready:
             import control
@@ -695,7 +815,7 @@ class Companion(QObject):
             utils.stop_speaking()
             voice.stop_listening()
             sys.modules["main"].RUNNING = False
-        for window in (self.bubble, self.panel, self.centre, self.robot):
+        for window in (self.bubble, self.panel, self.centre, self.robot, *self.crew.windows()):
             if window:
                 window.hide()
         self.tray.hide()
@@ -712,18 +832,18 @@ def _windows_animations_off():
 
 
 def _shortcut_has_key(combo):
-    """Does the JARVIS desktop shortcut hold this key? (it then wakes and sleeps the robot)"""
+    """Does a JARVIS shortcut hold this key? (it then opens, wakes and sleeps the robot)"""
     try:
         import pythoncom
         from win32com.client import Dispatch
         pythoncom.CoInitialize()
         shell = Dispatch("WScript.Shell")
-        desktop = shell.SpecialFolders("Desktop")
-        for name in os.listdir(desktop):
-            if name.startswith("JARVIS") and name.endswith(".lnk"):
-                link = shell.CreateShortcut(os.path.join(desktop, name))
-                if sorted(link.Hotkey.lower().split("+")) == sorted(combo.split("+")):
-                    return "JARVIS.pyw" in link.Arguments
+        for folder in (shell.SpecialFolders("Programs"), shell.SpecialFolders("Desktop")):
+            for name in os.listdir(folder):
+                if name.startswith("JARVIS") and name.endswith(".lnk"):
+                    link = shell.CreateShortcut(os.path.join(folder, name))
+                    if sorted(link.Hotkey.lower().split("+")) == sorted(combo.split("+")) and "JARVIS.pyw" in link.Arguments:
+                        return True
     except Exception as e:
         print(f"[KEYS] {type(e).__name__}: {e}")
     return False

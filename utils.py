@@ -6,11 +6,13 @@ import threading
 import pyttsx3
 
 import jarvis_events
+import tasks
 
 # Global engine lock - ensures only one speech at a time
 engine_lock = threading.Lock()
 
 SPEAKING = False                                   # True while sound is coming out
+speaker = None                                     # the task that is talking, if a task is
 VOICE = {"on": True, "id": "", "rate": 220, "volume": 1.0}     # the robot's settings change these
 _stop = threading.Event()
 
@@ -18,6 +20,10 @@ _stop = threading.Event()
 def may_speak():
     """The robot replaces this: no voice while he sleeps or in do-not-disturb"""
     return True
+
+
+def before_speaking():
+    """voice.py replaces this: let the user finish their sentence first"""
 
 
 def stop_speaking():
@@ -37,6 +43,9 @@ def speak(text):
     if not text or text.strip() == "":
         return
     
+    task = tasks.current()
+    if task and task.cancel.is_set():
+        return                                     # you stopped this one: no late answer
     jarvis_events.emit("say", text=text)           # the robot shows all of it
 
     # Truncate very long responses
@@ -52,9 +61,12 @@ def speak(text):
     
     def speak_sync():
         """Run speech synchronously in a worker thread"""
-        global SPEAKING
+        global SPEAKING, speaker
         try:
             with engine_lock:  # Ensure only one speech at a time
+                before_speaking()
+                if task and task.cancel.is_set():
+                    return
                 _stop.clear()
                 try:
                     # Create fresh engine for each speech (more reliable)
@@ -79,7 +91,7 @@ def speak(text):
                     print("[SPEAK] Playing audio NOW...")
                     sys.stdout.flush()
                     
-                    SPEAKING = True
+                    SPEAKING, speaker = True, task
                     jarvis_events.emit("speaking", on=True)
                     eng.say(_for_the_ear(text))
                     eng.runAndWait()  # BLOCKS until done
@@ -91,7 +103,7 @@ def speak(text):
                     print(f"[SPEAK ERROR] {type(e).__name__}: {e}")
                     sys.stdout.flush()
                 finally:
-                    SPEAKING = False
+                    SPEAKING, speaker = False, None
                     jarvis_events.emit("speaking", on=False)
         except Exception as e:
             print(f"[SPEAK LOCK ERROR] {e}")

@@ -10,7 +10,7 @@ for (const [id, name, run] of [['sleep', 'moon', () => call('ui', { name: state.
 addEventListener('keydown', (e) => { if (e.key === 'Escape') call('ui', { name: 'close_panel' }); });
 
 const talk = chat($('chat'), { limit: 40 });
-const QUICK = [['screen', "What's on my screen?"], ['file', 'Read a file', () => call('ui', { name: 'pick_file' })], ['day', "What's my day?", 'show my calendar'],
+const QUICK = [['screen', "What's on my screen?"], ['tools', 'Run my agents'], ['file', 'Read a file', () => call('ui', { name: 'pick_file' })], ['day', "What's my day?", 'show my calendar'],
   ['mail', 'Check my email'], ['news', 'Tell me the news'], ['pc', 'System check', 'show system stats']];
 const quick = h('div', { class: 'quick', role: 'group', 'aria-label': 'Quick actions' }, QUICK.map(([pic, label, what]) =>
   h('button', { class: 'btn', onclick: () => (typeof what === 'function' ? what() : call('send', { text: what || label })) }, icon(pic), label)));

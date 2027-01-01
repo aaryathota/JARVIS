@@ -1,5 +1,6 @@
 // Shared by the panel and the control centre: the connection to Python, small DOM helpers, and the chat.
-let bridge, number = 0;
+// every page hears every reply, so each numbers its questions from its own random start
+let bridge, number = Math.floor(Math.random() * 1e9);
 const waiting = new Map(), listeners = {};
 
 const ready = new Promise((resolve) => new QWebChannel(qt.webChannelTransport, (channel) => {
@@ -90,17 +91,19 @@ export function askCard(q) {
       : h('form', { onsubmit: (e) => { e.preventDefault(); if (field.value.trim()) answer(field.value.trim()); } }, field, h('button', { class: 'btn main' }, 'Answer'), h('button', { class: 'btn', type: 'button', onclick: () => call('cancel') }, 'Cancel')))];
 }
 
+const AGENTS = { scout: 'Scout', dj: 'DJ', tube: 'Tube', sage: 'Sage', clipper: 'Clipper', penny: 'Penny', dash: 'Dash' };
+
 /** The conversation: messages, what he's working on, his questions, and the text box. */
 export function chat(root, { limit = 60 } = {}) {
   const log = h('div', { class: 'log', role: 'log', 'aria-label': 'Conversation', tabIndex: 0 });
-  const task = h('div', { class: 'task', hidden: true }), slot = h('div', { 'aria-live': 'polite' });
+  const task = h('ul', { class: 'tasks', hidden: true, 'aria-label': 'Running now' }), slot = h('div', { 'aria-live': 'polite' });
   const text = h('textarea', { rows: 1, placeholder: 'Ask or tell JARVIS anything', 'aria-label': 'Message JARVIS' });
   const sendButton = h('button', { class: 'btn main round send', type: 'submit', 'aria-label': 'Send' }, icon('send'));
   const mic = h('button', { class: 'btn round mic', type: 'button', 'aria-label': 'Talk to JARVIS', 'aria-pressed': 'false', onclick: () => call('ui', { name: mic.ariaPressed === 'true' ? 'talk_end' : 'talk' }) }, icon('mic'));
   const compose = h('form', { class: 'compose', onsubmit: (e) => { e.preventDefault(); submit(); } }, mic, h('div', { class: 'box' }, text, sendButton));
   root.append(log, task, slot, compose);
   const dots = h('div', { class: 'dots', role: 'img', 'aria-label': 'JARVIS is thinking' }, h('i'), h('i'), h('i'));
-  let working = false, job = null;
+  let working = false, job = null, running = [];
 
   const grow = () => { text.style.height = 'auto'; text.style.height = `${Math.min(120, text.scrollHeight + 2)}px`; };
   text.addEventListener('input', grow);
@@ -119,20 +122,18 @@ export function chat(root, { limit = 60 } = {}) {
     log.scrollTop = log.scrollHeight;
   }
   function tasks() {
-    const show = working || job?.running;
-    task.hidden = !show;
-    if (show) {
-      const made = job?.clips.filter((c) => c === 'done' || c === 'uploaded').length;
-      task.replaceChildren(h('div', {}, h('b', {}, job?.running ? 'Making your video' : 'On it'),
-        h('span', {}, job?.running ? `${job.step}${job.total > 1 ? ` (${made} of ${job.total})` : ''}` : 'You can keep typing. I take things in order.')),
-      h('button', { class: 'btn', type: 'button', onclick: () => call('cancel') }, icon('stop'), 'Cancel'));
-    }
+    const made = job?.clips.filter((c) => c === 'done' || c === 'uploaded').length;
+    const rows = job?.running && !running.some((t) => t.agent === 'clipper') ? [...running, { id: 0, text: 'Making your video', agent: 'clipper' }] : running;
+    task.hidden = !rows.length;
+    task.replaceChildren(...rows.map((t) => h('li', { class: 'task' }, h('div', {}, h('b', {}, t.text),
+      h('span', {}, t.stopping ? 'Stopping after this step' : t.agent === 'clipper' && job?.running ? `${job.step}${job.total > 1 ? ` (${made} of ${job.total})` : ''}` : t.agent ? `${AGENTS[t.agent]} is on it` : 'Thinking')),
+    h('button', { class: 'btn', type: 'button', 'aria-label': `Stop: ${t.text}`, onclick: () => call('cancel', { which: t.id || 'clipper' }) }, icon('stop'), 'Stop'))));
     if (working) { log.append(dots); log.scrollTop = log.scrollHeight; } else dots.remove();
   }
   const question = (q) => { slot.replaceChildren(...askCard(q)); };
   on('user', (d) => add('user', d.text)); on('say', (d) => add('jarvis', d.text));
   on('learned', (d) => add('note', `Saved to memory: ${d.text}`));
-  on('busy', (b) => { working = b; tasks(); }); on('job', (j) => { job = j; tasks(); });
+  on('busy', (b) => { working = b; tasks(); }); on('tasks', (t) => { running = t.filter((x) => x.intent || x.answered); tasks(); }); on('job', (j) => { job = j; tasks(); });
   on('question', question); on('answered', () => question(null));
   on('talk', (t) => { mic.ariaPressed = String(t); mic.setAttribute('aria-pressed', t); if (!t) mic.style.setProperty('--level', 0); });
   on('level', (v) => mic.style.setProperty('--level', v));
@@ -141,7 +142,7 @@ export function chat(root, { limit = 60 } = {}) {
     log.replaceChildren();
     if (!old.length) log.append(h('p', { class: 'empty' }, 'Nothing here yet. Say or type something, like “what’s on my screen?”'));
     for (const m of old) add(m.role === 'user' ? 'user' : 'jarvis', m.text, false);
-    working = state.busy; job = state.job; tasks(); question(state.question);
+    working = state.busy; job = state.job; running = state.tasks; tasks(); question(state.question);
     return state;
   };
   return { load, add, focus: () => text.focus() };

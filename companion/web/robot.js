@@ -6,7 +6,15 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from './vendor/RoomEnvironment.js';
 
-const CYAN = new THREE.Color('#35dcff'), AMBER = new THREE.Color('#ffae42');
+const AMBER = new THREE.Color('#ffae42');
+// JARVIS himself: pink at the top, pearl in the middle, mint at the feet. Each agent has its own colour and prop.
+const agent = (colour, light, prop) => ({ top: colour, middle: '#fbfcff', bottom: colour, light, eye: light, core: '#ffffff', heart: light, prop });
+const SKINS = {
+  jarvis: { top: '#ff8fc0', middle: '#fff3f5', bottom: '#74ebb2', light: '#3dffa8', eye: '#6dffc0', core: '#e9fff5', heart: '#ff4f9a' },
+  scout: agent('#6fb4ff', '#8fd0ff', 'lens'), dj: agent('#b17dff', '#d9b8ff', 'headphones'), tube: agent('#ff6464', '#ffa6a0', 'play'),
+  sage: agent('#45cfa8', '#8dfadb', 'cap'), clipper: agent('#ff9d3f', '#ffd199', 'clapper'), penny: agent('#f7c52e', '#ffe98a', 'letter'),
+  dash: agent('#74cf4b', '#c2ff9b', 'bolt'),
+};
 const { sin, cos, abs, PI, max, min, pow, sign, sqrt, exp } = Math;
 const clamp = (v, a = 0, b = 1) => max(a, min(b, v));
 const smooth = (v) => { v = clamp(v); return v * v * (3 - 2 * v); };
@@ -106,6 +114,8 @@ const GESTURES = {
   poke: [.7, (p) => ({ add: { squash: -.09 * sin(p * PI * 3) * (1 - p), eyeTop: 12 * (1 - p), eyeBot: 10 * (1 - p), headRoll: .1 * sin(p * PI * 2) * (1 - p) } })],
   spin: [1.3, (p) => ({ add: { yaw: 2 * PI * smooth(p), y: .18 * sin(p * PI) }, face: [HAPPY_EYES, pulse(p, 0, .15, .85, 1)], hard: ['yaw'] })],
   peek: [2.2, (p) => { const k = pulse(p, 0, .2, .8, 1); return { add: { lean: -.16 * k, headRoll: .2 * k, headYaw: -.25 * k, eyeX: -14 * k } }; }],
+  read: [5, (p, t) => { const k = pulse(p, 0, .1, .9, 1); return { add: { pitch: .07 * k, headPitch: .04 * k, headYaw: .16 * sin(t * 1.5) * k, eyeX: 20 * sin(t * 2.6) * k, eyeTop: -12 * k, rFwd: .95 * k, rBend: 1.55 * k } }; }],
+  dance: [3, (p, t) => { const k = pulse(p, 0, .1, .88, 1); return { add: { lean: .16 * sin(t * 9) * k, yaw: .4 * sin(t * 4.5) * k, y: .1 * abs(sin(t * 9)) * k, lOut: 1.0 * k, rOut: 1.0 * k, lUp: k * (.8 + .6 * sin(t * 9)), rUp: k * (.8 - .6 * sin(t * 9)), headRoll: .14 * sin(t * 9) * k }, face: [HAPPY_EYES, k] }; }],
   giggle: [1.2, (p, t) => { const k = pulse(p, 0, .12, .7, 1); return { add: { y: .035 * abs(sin(t * 16)) * k, rFwd: 1.0 * k, rBend: 1.6 * k, mouth: k, mouthCurve: 6 * k, mouthH: 7 * k }, face: [HAPPY_EYES, k] }; }],
 };
 
@@ -153,8 +163,8 @@ function glowTexture(draw, size = 128) {
 
 // ------------------------------------------------------------------ the robot
 export class Robot {
-  constructor(canvas, { pixelRatio = window.devicePixelRatio || 1 } = {}) {
-    this.canvas = canvas;
+  constructor(canvas, { pixelRatio = window.devicePixelRatio || 1, skin = 'jarvis' } = {}) {
+    this.canvas = canvas; this.skin = SKINS[skin]; this.glow = new THREE.Color(this.skin.light); this.drift = 0;
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' });
     r.setPixelRatio(min(pixelRatio, 2)); r.setClearColor(0, 0);
     r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 1.02;
@@ -168,7 +178,7 @@ export class Robot {
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; key.castShadow = true; key.shadow.mapSize.set(1024, 1024); key.shadow.radius = 5; key.shadow.normalBias = .03;
     Object.assign(key.shadow.camera, { left: -2.2, right: 2.2, top: 2.2, bottom: -2.6, near: 1, far: 14 });
     this.scene.add(new THREE.HemisphereLight('#dcefff', '#7f93b5', .55));
-    const rim = new THREE.DirectionalLight('#8fdcff', 1.6); rim.position.set(4, 2, -4); this.scene.add(rim);
+    const rim = new THREE.DirectionalLight('#ffc9e4', 1.5); rim.position.set(4, 2, -4); this.scene.add(rim);
 
     this.now = { ...REST }; this.vel = {}; for (const k in REST) this.vel[k] = 0;
     this.state = 'idle'; this.t = 0; this.since = 0; this.gestures = [];
@@ -179,12 +189,13 @@ export class Robot {
 
   build() {
     const M = (o) => new THREE.MeshPhysicalMaterial(o);
-    const pearl = M({ color: '#eef3f9', roughness: .3, clearcoat: .85, clearcoatRoughness: .1, iridescence: .18, iridescenceIOR: 1.25 });
+    const pearl = M({ color: '#ffffff', vertexColors: true, roughness: .3, clearcoat: .85, clearcoatRoughness: .1, iridescence: .18, iridescenceIOR: 1.25 });
     const silver = M({ color: '#b9c6d3', roughness: .3, metalness: .75 });
     const joint = M({ color: '#141b26', roughness: .34, clearcoat: .6 });
-    const ice = M({ color: '#a9dcf5', roughness: .34, clearcoat: .7 });
+    const ice = M({ color: this.skin.light, roughness: .34, clearcoat: .7 });
     const sole = M({ color: '#8f9aa6', roughness: .6 });
-    this.light = new THREE.MeshBasicMaterial({ color: CYAN.clone(), toneMapped: false });
+    this.light = new THREE.MeshBasicMaterial({ color: this.glow.clone(), toneMapped: false });
+    const heart = new THREE.MeshBasicMaterial({ color: this.skin.heart, toneMapped: false });
     const mesh = (g, m, parent, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); parent.add(o); return o; };
     const group = (parent, x = 0, y = 0, z = 0) => { const o = new THREE.Group(); o.position.set(x, y, z); parent.add(o); return o; };
 
@@ -198,11 +209,11 @@ export class Robot {
     // chest emblem: glowing ring with a little heart
     const chest = group(J.torso, 0, .08, .445); chest.rotation.x = -.1;
     mesh(new THREE.CylinderGeometry(.2, .2, .05, 48), ice, chest).rotation.x = PI / 2;
-    mesh(new THREE.CircleGeometry(.155, 40), M({ color: '#0b2a40', roughness: .2, clearcoat: 1 }), chest, 0, 0, .028);
+    mesh(new THREE.CircleGeometry(.155, 40), M({ color: '#1f1a2e', roughness: .2, clearcoat: 1 }), chest, 0, 0, .028);
     mesh(new THREE.TorusGeometry(.158, .02, 14, 56), this.light, chest, 0, 0, .03);
     const h = new THREE.Shape(); h.moveTo(0, -.075); h.bezierCurveTo(-.1, -.005, -.085, .075, -.04, .075); h.bezierCurveTo(-.015, .075, 0, .055, 0, .04);
     h.bezierCurveTo(0, .055, .015, .075, .04, .075); h.bezierCurveTo(.085, .075, .1, -.005, 0, -.075);
-    mesh(new THREE.ShapeGeometry(h, 16), this.light, chest, 0, -.003, .034);
+    if (this.skin.prop !== 'play') mesh(new THREE.ShapeGeometry(h, 16), heart, chest, 0, -.003, .034);
 
     // head
     J.head = group(J.torso, 0, .58, .02);
@@ -251,26 +262,51 @@ export class Robot {
       J[s < 0 ? 'rLeg' : 'lLeg'] = { hip, ft, s };
     }
 
-    J.root.traverse((o) => { if (o.isMesh && o.material !== this.light) { o.castShadow = true; o.receiveShadow = o.material === pearl; } });
+    this.prop(mesh, group, M, chest, joint);
+    this.scene.updateMatrixWorld(true);
+    const [top, middle, bottom] = [this.skin.top, this.skin.middle, this.skin.bottom].map((c) => new THREE.Color(c)), c = new THREE.Color(), v = new THREE.Vector3();
+    J.root.traverse((o) => { if (o.material !== pearl) return;       // the shell's colour follows its height
+      const p = o.geometry.attributes.position, rgb = new Float32Array(p.count * 3);
+      for (let i = 0; i < p.count; i++) { const y = v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).y;
+        c.copy(middle).lerp(top, smooth((y - .1) / .95)).lerp(bottom, smooth((-.62 - y) / .75)).toArray(rgb, i * 3); }
+      o.geometry.setAttribute('color', new THREE.BufferAttribute(rgb, 3)); });
+    J.root.traverse((o) => { if (o.isMesh && o.material !== this.light && o.material !== heart) { o.castShadow = true; o.receiveShadow = o.material === pearl; } });
 
     // light pool under him
     this.ringTex = glowTexture((g, n) => { const q = g.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2);
-      q.addColorStop(0, 'rgba(30,60,90,.55)'); q.addColorStop(.45, 'rgba(30,90,130,.28)'); q.addColorStop(.62, 'rgba(70,225,255,.85)'); q.addColorStop(.72, 'rgba(70,225,255,.35)'); q.addColorStop(1, 'rgba(70,225,255,0)');
+      q.addColorStop(0, 'rgba(70,40,70,.5)'); q.addColorStop(.45, 'rgba(60,90,80,.26)'); q.addColorStop(.62, 'rgba(110,255,190,.8)'); q.addColorStop(.72, 'rgba(255,130,190,.45)'); q.addColorStop(1, 'rgba(255,130,190,0)');
       g.fillStyle = q; g.fillRect(0, 0, n, n); }, 256);
     this.ring = mesh(new THREE.PlaneGeometry(1.9, 1.9), new THREE.MeshBasicMaterial({ map: this.ringTex, transparent: true, depthWrite: false, toneMapped: false }), this.scene, 0, -2.02, 0);
     this.ring.rotation.x = -PI / 2 + .2;
 
     // holograms and effects
-    const holo = (o = .5) => new THREE.MeshBasicMaterial({ color: CYAN.clone(), transparent: true, opacity: o, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+    const holo = (o = .5) => new THREE.MeshBasicMaterial({ color: this.glow.clone(), transparent: true, opacity: o, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
     this.fx = { cards: group(J.root, 0, -.5, .2), orbit: group(J.root, 0, -.62, .1), dots: group(J.root, 0, 1.05, 0), sparks: group(J.skull, .95, .82, .1), zzz: group(J.root, .55, .75, .3) };
-    const cardTex = glowTexture((g, n) => { g.strokeStyle = 'rgba(190,245,255,.95)'; g.fillStyle = 'rgba(70,205,255,.3)'; g.lineWidth = 6; g.beginPath(); g.roundRect(8, 22, n - 16, n - 44, 14); g.fill(); g.stroke();
-      g.fillStyle = 'rgba(225,250,255,.95)'; [[.16, .3, .42], [.16, .46, .66], [.16, .62, .54]].forEach(([x, y, w]) => { g.beginPath(); g.roundRect(x * n, y * n, w * n, 8, 4); g.fill(); }); });
+    const cardTex = glowTexture((g, n) => { g.strokeStyle = 'rgba(200,255,230,.95)'; g.fillStyle = 'rgba(255,130,190,.32)'; g.lineWidth = 6; g.beginPath(); g.roundRect(8, 22, n - 16, n - 44, 14); g.fill(); g.stroke();
+      g.fillStyle = 'rgba(240,255,248,.95)'; [[.16, .3, .42], [.16, .46, .66], [.16, .62, .54]].forEach(([x, y, w]) => { g.beginPath(); g.roundRect(x * n, y * n, w * n, 8, 4); g.fill(); }); });
     for (let i = 0; i < 4; i++) mesh(new THREE.PlaneGeometry(.52, .52), new THREE.MeshBasicMaterial({ map: cardTex, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }), this.fx.cards);
     for (let i = 0; i < 3; i++) mesh(new THREE.TorusGeometry(.96 + i * .1, .014, 8, 80, 4.2 - i * .9), holo(.85 - i * .2), this.fx.orbit).rotation.set(1.28, 0, i * 2.1);
     for (let i = 0; i < 3; i++) mesh(new THREE.SphereGeometry(.062, 18, 14), holo(.95), this.fx.dots, (i - 1) * .22, 0, 0);
     [[.0, .12, .28], [.15, .03, -.5], [.22, -.13, -1.15]].forEach(([x, y, q]) => mesh(new THREE.CapsuleGeometry(.024, .15, 6, 12), this.light, this.fx.sparks, x, y, 0).rotation.z = q);
-    const zTex = glowTexture((g, n) => { g.font = `800 ${n * .8}px "Segoe UI", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#d3f6ff'; g.shadowColor = '#1d8fc4'; g.shadowBlur = 12; g.fillText('z', n / 2, n / 2); });
+    const zTex = glowTexture((g, n) => { g.font = `800 ${n * .8}px "Segoe UI", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#ffe3f0'; g.shadowColor = '#d0508f'; g.shadowBlur = 12; g.fillText('z', n / 2, n / 2); });
     for (let i = 0; i < 3; i++) { const z = new THREE.Sprite(new THREE.SpriteMaterial({ map: zTex, transparent: true, depthWrite: false, toneMapped: false })); this.fx.zzz.add(z); }
+  }
+
+  prop(mesh, group, M, chest, joint) {       // what tells the agents apart
+    const J = this.J, kind = this.skin.prop, mat = (color, o = {}) => M({ color, roughness: .35, clearcoat: .7, ...o }), hand = () => group(J.rArm.el, 0, -.4, .2);
+    if (kind === 'lens') { const g = hand(); g.rotation.set(1.1, 0, -.2); g.position.set(-.1, -.5, .22);
+      mesh(new THREE.TorusGeometry(.27, .05, 14, 40), mat('#28456e'), g, 0, .3, 0); mesh(new THREE.CircleGeometry(.25, 32), M({ color: '#d7efff', transparent: true, opacity: .5, side: THREE.DoubleSide }), g, 0, .3, 0); mesh(new THREE.CapsuleGeometry(.05, .3, 6, 14), mat('#28456e'), g, 0, -.1, 0); }
+    if (kind === 'headphones') { const pts = []; for (let i = 0; i <= 30; i++) { const q = (i / 30 - .5) * PI; pts.push(V(sin(q) * 1.15, cos(q) * 1.02 - .04, 0)); }
+      mesh(tube(pts, .085, false, 60), mat('#3a2560'), J.skull); for (const s of [-1, 1]) { const e = mesh(new THREE.CylinderGeometry(.36, .36, .2, 40), mat('#3a2560'), J.skull, s * 1.16, -.04, 0); e.rotation.z = PI / 2; mesh(new THREE.TorusGeometry(.2, .035, 12, 40), this.light, J.skull, s * 1.27, -.04, 0).rotation.y = PI / 2; } }
+    if (kind === 'play') { mesh(blob(.27, .19, .05, 4, 40), mat('#e02424'), chest, 0, 0, .05); const t = new THREE.Shape(); t.moveTo(-.06, -.09); t.lineTo(.1, 0); t.lineTo(-.06, .09); t.closePath(); mesh(new THREE.ShapeGeometry(t), new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }), chest, 0, 0, .104); }
+    if (kind === 'cap') { const g = group(J.skull, 0, .84, 0); g.rotation.set(.1, .5, 0); mesh(new THREE.CylinderGeometry(.5, .56, .2, 40), mat('#17443a'), g); mesh(new THREE.BoxGeometry(1.35, .06, 1.35), mat('#1d574a'), g, 0, .13, 0);
+      mesh(new THREE.CylinderGeometry(.018, .018, .42, 8), mat('#ffd24d'), g, .6, -.06, .6); mesh(new THREE.SphereGeometry(.06, 16, 12), mat('#ffd24d'), g, .6, -.28, .6); mesh(new THREE.SphereGeometry(.05, 16, 12), mat('#ffd24d'), g, 0, .18, 0); }
+    if (kind === 'clapper') { const g = hand(); g.rotation.set(.9, 0, -.15); g.position.set(-.08, -.5, .25); mesh(new THREE.BoxGeometry(.72, .46, .05), mat('#2a2018'), g, 0, .18, 0);
+      const bar = group(g, -.34, .44, 0); bar.rotation.z = .3; for (let i = 0; i < 6; i++) mesh(new THREE.BoxGeometry(.12, .12, .06), mat(i % 2 ? '#2a2018' : '#fff6e8'), bar, .06 + i * .12, .04, 0); }
+    if (kind === 'letter') { const g = hand(); g.rotation.set(1, 0, .12); g.position.set(-.06, -.46, .25); mesh(new THREE.BoxGeometry(.66, .44, .05), mat('#fffaf0'), g, 0, .16, 0);
+      mesh(tube([V(-.32, .36, .03), V(0, .13, .035), V(.32, .36, .03)], .018, false, 30), mat('#b9860b'), g); mesh(new THREE.SphereGeometry(.06, 18, 14), mat('#e8455f'), g, 0, .14, .03).scale.z = .5; }
+    if (kind === 'bolt') { const t = new THREE.Shape(); [[.02, .42], [-.17, .02], [-.02, .05], [-.06, -.26], [.17, .16], [.02, .13], [.12, .42]].forEach(([x, y], i) => (i ? t.lineTo(x, y) : t.moveTo(x, y))); t.closePath();
+      const g = group(J.skull, 0, 1.12, 0); mesh(new THREE.ExtrudeGeometry(t, { depth: .07, bevelSize: .015, bevelThickness: .015 }), mat('#ffe14d', { emissive: '#ffb300', emissiveIntensity: .5 }), g, 0, 0, -.035); mesh(new THREE.CylinderGeometry(.03, .05, .16, 12), joint, J.skull, 0, .87, 0); }
   }
 
   // ---------------------------------------------------------------- controls
@@ -298,6 +334,8 @@ export class Robot {
       (o.hard || []).forEach((k) => hard.add(k));
       return true;
     });
+    const go = this.drift * calm;                                      // flying sideways: turn and lean into it, legs behind
+    goal.yaw += go * .75; goal.lean -= go * .17; goal.lLeg -= abs(go) * .45; goal.rLeg -= abs(go) * .2; goal.lFwd -= abs(go) * .35; goal.rFwd -= abs(go) * .35;
     goal.turn = this.facing * .3; goal.headYaw += this.lookNow.x * .5 * goal.gaze; goal.headPitch += this.lookNow.y * .26 * goal.gaze;
     goal.eyeX += this.lookNow.x * 24 * goal.gaze; goal.eyeY += this.lookNow.y * 15 * goal.gaze; goal.yaw += this.lookNow.x * .16 * goal.gaze;
 
@@ -328,7 +366,7 @@ export class Robot {
       l.hip.rotation.set(-lift + .05 * sin(t * 1.7 + l.s) * bob, 0, l.s * n.legOut); l.ft.rotation.x = foot;
     }
     J.ears.forEach((e) => { const k = 1 + .1 * clamp(n.ears, 0, 1.6); e.scale.set(k, 1, k); });
-    this.light.color.copy(CYAN).lerp(AMBER, clamp(n.amber)).multiplyScalar(clamp(n.glow, .15, 1.6));
+    this.light.color.copy(this.glow).lerp(AMBER, clamp(n.amber)).multiplyScalar(clamp(n.glow, .15, 1.6));
     this.ring.material.opacity = clamp(n.ring) * (.72 - clamp(n.y) * .8) ; const rs = 1 - .25 * clamp(n.y * 2, -.5, 1); this.ring.scale.set(rs, rs, 1);
     this.ring.material.color.setRGB(1, 1, 1).lerp(AMBER, clamp(n.amber) * .8);
   }
@@ -339,7 +377,7 @@ export class Robot {
     if (key === this.faceKey) return; this.faceKey = key;
     const c = this.faceCanvas, g = c.getContext('2d'), W = c.width, H = c.height;
     g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.shadowBlur = 0; g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
-    const col = new THREE.Color('#62e8ff').lerp(new THREE.Color('#ffb454'), clamp(n.amber)), core = new THREE.Color('#c9f8ff').lerp(new THREE.Color('#ffe2b0'), clamp(n.amber));
+    const col = new THREE.Color(this.skin.eye).lerp(new THREE.Color('#ffb454'), clamp(n.amber)), core = new THREE.Color(this.skin.core).lerp(new THREE.Color('#ffe2b0'), clamp(n.amber));
     const css = '#' + col.getHexString(THREE.SRGBColorSpace), hot = '#' + core.getHexString(THREE.SRGBColorSpace);
     g.lineJoin = g.lineCap = 'round'; g.globalAlpha = clamp(.3 + .7 * n.glow);
     const shape = (w, top, bot, r) => { g.beginPath();
@@ -376,4 +414,4 @@ export class Robot {
 
   render() { this.renderer.render(this.scene, this.camera); }
 }
-export { STATES, GESTURES };
+export { STATES, GESTURES, SKINS };

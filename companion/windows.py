@@ -20,7 +20,7 @@ from PySide6.QtWidgets import QHBoxLayout, QToolButton, QWidget
 
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 FLOATING = Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.NoDropShadowWindowHint
-user32 = ctypes.windll.user32
+user32 = ctypes.WinDLL("user32")                       # our own copy: others declare the same functions differently on windll
 user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
 user32.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
 user32.SetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
@@ -78,7 +78,7 @@ class Web:
 
     def page(self, view, name, transparent=False):
         page = _Page(self.profile, view)
-        page.setBackgroundColor(Qt.transparent if transparent else QColor("#eef5fa"))
+        page.setBackgroundColor(Qt.transparent if transparent else QColor("#fdf3f7"))
         view.setPage(page)
         view.setContextMenuPolicy(Qt.NoContextMenu)
         page.load(QUrl(f"jarvis://app/{name}"))
@@ -89,9 +89,9 @@ class Web:
 class RobotWindow(QWidget):
     """A small see-through window. Clicks land on the robot only; the empty area around him passes them through."""
 
-    clicked, petted, menu = Signal(), Signal(), Signal(QPoint)
+    clicked, petted, twice, menu = Signal(), Signal(), Signal(), Signal(QPoint)
     dragging, dropped, files, hover = Signal(bool), Signal(), Signal(list), Signal(bool)
-    BASE = QSize(196, 204)
+    BASE = QSize(122, 127)
 
     def __init__(self, web):
         super().__init__(None, FLOATING | Qt.WindowDoesNotAcceptFocus)
@@ -172,6 +172,8 @@ class RobotWindow(QWidget):
         if kind == QEvent.MouseButtonPress and event.button() == Qt.LeftButton:
             self.glide.stop()
             self._press, self._grab, self._moved = event.globalPosition().toPoint(), self.pos(), False
+        elif kind == QEvent.MouseButtonDblClick:
+            self.twice.emit()
         elif kind == QEvent.MouseMove:
             here = event.globalPosition().toPoint()
             if self._press is None:
@@ -221,7 +223,7 @@ class RobotWindow(QWidget):
         if ms and to != self.pos():
             self.glide.stop()
             self.glide.setDuration(ms)
-            self.glide.setEasingCurve(QEasingCurve.InOutCubic if ms > 700 else QEasingCurve.OutCubic)
+            self.glide.setEasingCurve(QEasingCurve.InOutSine if ms > 700 else QEasingCurve.OutCubic)
             self.glide.setStartValue(self.pos())
             self.glide.setEndValue(to)
             self.glide.start()
@@ -237,11 +239,18 @@ ICONS = {
     "mic_off": '<path d="M9 9v2a3 3 0 0 0 4.6 2.5M15 10.500V6a3 3 0 0 0-5.700-1.300M5.500 11.500a6.500 6.500 0 0 0 10.300 5.300M18.500 11.500a6.500 6.500 0 0 1-.6 2.700M12 18v3M4 3l16 17"/>',
     "chat": '<path d="M20 11.5a7.500 7.500 0 0 1-11 6.600L4 19.500l1.500-4.700A7.500 7.500 0 1 1 20 11.500Z"/><path d="M9 10.500h6M9 13.500h3.500"/>',
     "apps": '<rect x="4" y="4" width="6.500" height="6.500" rx="1.800"/><rect x="13.500" y="4" width="6.500" height="6.500" rx="1.800"/><rect x="4" y="13.500" width="6.500" height="6.500" rx="1.800"/><rect x="13.500" y="13.500" width="6.500" height="6.500" rx="1.800"/>',
+    "screen": '<rect x="3.5" y="5" width="17" height="11.500" rx="2"/><path d="M9 20h6M12 16.500V20"/>',
+    "music": '<path d="M9 17.500V6l10-2v11.500"/><circle cx="6.500" cy="17.500" r="2.500"/><circle cx="16.500" cy="15.500" r="2.500"/>',
+    "play": '<rect x="3" y="5.500" width="18" height="13" rx="4"/><path d="m10.500 9.300 4.500 2.700-4.500 2.700Z"/>',
+    "search": '<circle cx="10.500" cy="10.500" r="6"/><path d="m15 15 5 5"/>',
+    "film": '<rect x="4" y="9.500" width="16" height="10" rx="1.500"/><path d="m4.500 9 14.500-4M9 7.700l2 2M14 6.300l2 2.200"/>',
+    "mail": '<rect x="3.500" y="5.500" width="17" height="13" rx="2.500"/><path d="m4.500 7.500 7.500 6 7.500-6"/>',
+    "bolt": '<path d="M13 3 5.500 13.500H11L10 21l8-11h-5.500Z"/>',
     "settings": '<path d="M4 7h9M18 7h2M4 17h3M12 17h8"/><circle cx="15.500" cy="7" r="2.300"/><circle cx="9.500" cy="17" r="2.300"/>',
 }
 
 
-def icon(name, color="#1b6f93"):
+def icon(name, color="#0b7550"):
     picture = QPixmap(48, 48)
     picture.fill(Qt.transparent)
     painter = QPainter(picture)
@@ -273,7 +282,7 @@ class Wave(QWidget):
         step, middle = self.width() / len(self.bars), self.height() / 2
         for i, value in enumerate(self.bars):
             tall = 3 + value * (self.height() - 4)
-            p.setBrush(QColor(38, 172, 214, int(90 + 165 * min(1, value * 1.6))))
+            p.setBrush(QColor(43, 179, 126, int(90 + 165 * min(1, value * 1.6))))
             p.drawRoundedRect(QRectF(i * step + step * .25, middle - tall / 2, step * .5, tall), 2, 2)
 
 
@@ -304,8 +313,8 @@ class Bubble(QWidget):
             button.setToolTip(label)
             button.setAccessibleName(label)
             button.setCursor(Qt.PointingHandCursor)
-            button.setStyleSheet("QToolButton{border:1px solid rgba(92,190,224,.55);border-radius:21px;background:rgba(255,255,255,.75)}"
-                                 "QToolButton:hover{background:#dff5fd;border-color:#3dbbe3}QToolButton:pressed{background:#c5ecf9}")
+            button.setStyleSheet("QToolButton{border:1px solid rgba(243,160,196,.7);border-radius:21px;background:rgba(255,255,255,.75)}"
+                                 "QToolButton:hover{background:#dff7eb;border-color:#3ccf95}QToolButton:pressed{background:#c6f3de}")
             button.clicked.connect(lambda _=False, n=name: self.pressed.emit(n))
             layout.addWidget(button)
             self.buttons[name] = button
@@ -384,18 +393,18 @@ class Bubble(QWidget):
         shape = shape.united(tail)
         p.setPen(Qt.NoPen)
         for spread in range(8, 0, -1):               # soft shadow
-            p.setPen(QPen(QColor(24, 84, 118, 5), spread * 2.2))
+            p.setPen(QPen(QColor(122, 58, 90, 5), spread * 2.2))
             p.setBrush(Qt.NoBrush)
             p.drawPath(shape.translated(0, 2))
         glass = QLinearGradient(box.topLeft(), box.bottomLeft())
-        glass.setColorAt(0, QColor(252, 254, 255, 247))
-        glass.setColorAt(1, QColor(231, 246, 253, 242))
+        glass.setColorAt(0, QColor(255, 253, 254, 249))
+        glass.setColorAt(1, QColor(238, 250, 244, 245))
         p.setBrush(glass)
-        p.setPen(QPen(QColor(94, 199, 234, 210), 1.3))
+        p.setPen(QPen(QColor(243, 160, 196, 220), 1.3))
         p.drawPath(shape)
         if self.text:
             p.setFont(self.typeface)
-            p.setPen(QColor("#15394f"))
+            p.setPen(QColor("#2f2a3c"))
             p.drawText(self.text_box, Qt.TextWordWrap, self.text)
 
     def mouseReleaseEvent(self, event):
@@ -409,9 +418,9 @@ class Bridge(QObject):
 
     reply, event = Signal(int, str), Signal(str)
 
-    def __init__(self, services, pool):
+    def __init__(self, services, pool, later):
         super().__init__()
-        self.services, self.pool = services, pool
+        self.services, self.pool, self.later = services, pool, later
 
     @Slot(int, str, str)
     def call(self, number, name, args):
@@ -426,7 +435,7 @@ class Bridge(QObject):
         except Exception as e:
             print(f"[WINDOW] {name}: {type(e).__name__}: {e}")
             answer = {"ok": False, "error": "That didn't work. The log has the details."}
-        self.reply.emit(number, json.dumps(answer, default=str))
+        self.later("reply", (number, json.dumps(answer, default=str)))
 
 
 class PageWindow(QWidget):
@@ -499,24 +508,54 @@ def hide_from_capture(widgets, hide):
             user32.SetWindowDisplayAffinity(wintypes.HWND(int(widget.winId())), 0x11 if hide else 0)
 
 
+class _MonitorInfo(ctypes.Structure):
+    _fields_ = [("size", wintypes.DWORD), ("monitor", wintypes.RECT), ("work", wintypes.RECT), ("flags", wintypes.DWORD)]
+
+
+user32.GetForegroundWindow.restype = wintypes.HWND
+user32.MonitorFromWindow.argtypes, user32.MonitorFromWindow.restype = [wintypes.HWND, wintypes.DWORD], wintypes.HMONITOR
+user32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(_MonitorInfo)]
+user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+user32.GetClassNameW.argtypes = user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+
+
+def _front():
+    """(window in front, its class) or (None, "") for the desktop and taskbar"""
+    front, name = user32.GetForegroundWindow(), ctypes.create_unicode_buffer(64)
+    user32.GetClassNameW(front, name, 64)
+    return (None, "") if not front or name.value in ("Progman", "WorkerW", "Shell_TrayWnd", "XamlExplorerHostIslandWindow") else (front, name.value)
+
+
+def front_window(screen):
+    """Where the window you are using is, in Qt's units, or None"""
+    front, box = _front()[0], wintypes.RECT()
+    if not front or not user32.GetWindowRect(front, ctypes.byref(box)):
+        return None
+    corner, scale = screen.geometry().topLeft(), screen.devicePixelRatio()
+    place = lambda x, y: QPoint(int(corner.x() + (x - corner.x()) / scale), int(corner.y() + (y - corner.y()) / scale))
+    found = QRect(place(box.left, box.top), place(box.right, box.bottom))
+    return found if screen.geometry().intersects(found) else None
+
+
+def front_title():
+    """Title of the window you are using. It stays on this PC: he only uses it to say something fitting."""
+    front, text = _front()[0], ctypes.create_unicode_buffer(300)
+    if front:
+        user32.GetWindowTextW(front, text, 300)
+    return text.value
+
+
 def full_screen_app():
     """Is a game, presentation, video or full-screen app in front?"""
     state = ctypes.c_int()
     ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(state))
     if state.value in (3, 4):                        # full-screen game, presentation mode
         return True
-    user32.GetForegroundWindow.restype = wintypes.HWND
-    front = user32.GetForegroundWindow()
-    name = ctypes.create_unicode_buffer(64)
-    user32.GetClassNameW(wintypes.HWND(front), name, 64)
-    if not front or name.value in ("Progman", "WorkerW", "Shell_TrayWnd", "XamlExplorerHostIslandWindow"):
+    front, _ = _front()
+    if not front:
         return False
-
-    class Info(ctypes.Structure):
-        _fields_ = [("size", wintypes.DWORD), ("monitor", wintypes.RECT), ("work", wintypes.RECT), ("flags", wintypes.DWORD)]
-    rect, info = wintypes.RECT(), Info(size=ctypes.sizeof(Info))
-    user32.GetWindowRect(wintypes.HWND(front), ctypes.byref(rect))
-    user32.MonitorFromWindow.restype = wintypes.HMONITOR
-    user32.GetMonitorInfoW(wintypes.HMONITOR(user32.MonitorFromWindow(wintypes.HWND(front), 2)), ctypes.byref(info))
+    rect, info = wintypes.RECT(), _MonitorInfo(size=ctypes.sizeof(_MonitorInfo))
+    user32.GetWindowRect(front, ctypes.byref(rect))
+    user32.GetMonitorInfoW(user32.MonitorFromWindow(front, 2), ctypes.byref(info))
     m = info.monitor
     return (rect.left, rect.top, rect.right, rect.bottom) == (m.left, m.top, m.right, m.bottom)

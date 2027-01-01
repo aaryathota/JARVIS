@@ -5,6 +5,7 @@ Tracks conversation context and topics for intelligent context-aware responses
 
 import json
 import os
+import threading
 from datetime import datetime
 
 CONV_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "conversation_history.json")
@@ -13,6 +14,7 @@ MAX_HISTORY = 20  # Keep last 20 exchanges
 class ConversationMemory:
     def __init__(self):
         self.history = self.load_history()
+        self.saving = threading.Lock()          # several commands can finish at the same moment
     
     def load_history(self):
         """Load conversation history from file"""
@@ -42,8 +44,9 @@ class ConversationMemory:
             "response": ai_response,
             "topic": topic
         }
-        self.history.append(exchange)
-        self.save_history()
+        with self.saving:
+            self.history.append(exchange)
+            self.save_history()
         
     def get_last_topic(self):
         """Get the most recently discussed topic"""

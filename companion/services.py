@@ -40,8 +40,8 @@ class Services:
             self.app.ui("wake_quietly")
             self.app.brain.send(text)
 
-    def cancel(self):
-        self.app.brain.cancel()
+    def cancel(self, which=""):
+        self.app.brain.cancel(which)
 
     def ui(self, name, value=None):
         """Window actions: talk, sleep, wake, close_panel, centre, panel, pick_file, trick, quit"""

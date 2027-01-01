@@ -6,6 +6,7 @@
 SpeechRecognition>=3.10.0
 PyAudio>=0.2.14          # microphone access for SpeechRecognition
 pyttsx3>=2.90
+numpy>=1.24
 keyboard>=0.13.5
 win10toast>=0.9; sys_platform == "win32"
 

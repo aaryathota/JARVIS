@@ -37,14 +37,14 @@ class Hotkeys:
         self.active = {}                   # setting name -> combination that works right now
         self.user = ctypes.WinDLL("user32", use_last_error=True)
         self.thread_id = 0
-        self._wanted, self._applied = {}, threading.Event()
+        self._wanted, self._no_spare, self._applied = {}, (), threading.Event()
         started = threading.Event()
         threading.Thread(target=self._run, args=(started,), name="hotkeys", daemon=True).start()
         started.wait(3)
 
-    def set(self, wanted):
+    def set(self, wanted, no_spare=()):
         """{setting name: combination}. Returns what is active after trying spares."""
-        self._wanted = dict(wanted)
+        self._wanted, self._no_spare = dict(wanted), no_spare
         self._applied.clear()
         self.user.PostThreadMessageW(self.thread_id, 0x8000, 0, 0)
         self._applied.wait(2)
@@ -57,8 +57,8 @@ class Hotkeys:
         self.active = {}
         for number, name in enumerate(names):
             first = self._wanted.get(name, "")
-            # Ctrl+Alt+J normally belongs to the desktop shortcut, which wakes/sleeps the robot too: no spare needed
-            for combo in [first] + ([] if name == "key_toggle" else SPARES[name]):
+            # Ctrl+Alt+J normally belongs to the JARVIS shortcut, which wakes/sleeps the robot too: no spare needed
+            for combo in [first] + ([] if name in self._no_spare else SPARES[name]):
                 keys = parse(combo) if combo else None
                 if keys and combo not in self.active.values() and self.user.RegisterHotKey(None, number + 1, keys[0] | 0x4000, keys[1]):
                     self.active[name] = combo

@@ -152,7 +152,7 @@ async function settings() {
       row('Voice', '', h('select', { 'aria-label': 'Voice', onchange: (e) => put('voice_id')(e.target.value).then(() => call('test_voice')) }, voices.map((o, i) => h('option', { value: o.id, selected: v.voice_id ? o.id === v.voice_id : !i }, o.name)))),
       row('Speed', '', slide('voice_rate', 'Speaking speed', 120, 320, 10)), row('Volume', '', slide('voice_volume', 'Speaking volume', 0.1, 1, 0.05)))),
     part('The robot', h('div', { class: 'box' }, row('Size', '', slide('size', 'Robot size', 0.7, 1.5, 0.05)),
-      row('Movement', 'Playful lets me wander along the edge of the screen.', choose('movement', 'Movement', [['still', 'Still'], ['gentle', 'Gentle'], ['playful', 'Playful']])),
+      row('Movement', 'Playful lets me roam the screen and see what you’re doing.', choose('movement', 'Movement', [['still', 'Still'], ['gentle', 'Gentle'], ['playful', 'Playful']])),
       row('Animation strength', '', slide('energy', 'Animation strength', 0, 1, 0.1)), row('Small comments', 'Short lines in my bubble.', toggle('talkative', 'Small comments')),
       row('Place', 'Back to the bottom right corner.', h('button', { class: 'btn', onclick: () => call('ui', { name: 'home' }) }, 'Move back')))),
     part('Staying out of the way', h('div', { class: 'box' }, row('Do not disturb', 'No voice or bubbles unless you ask me something.', toggle('quiet', 'Do not disturb')),

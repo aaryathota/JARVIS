@@ -32,6 +32,8 @@ import skills
 import jarvis_events
 import instance
 from control import clear_cancel, request_cancel, shutdown_event
+import job_status
+import tasks
 from smart_messages import (
     should_open_notepad, open_notepad_for_dictation, 
     extract_context_from_sentence,
@@ -162,7 +164,7 @@ def speak_and_ui(response_text):
 
 def get_relevant_articles(query):
     """Fetch relevant articles and websites for any query"""
-    if not _current_route.get("open_browser"):
+    if not _route.now.get("open_browser"):
         return False  # a spoken answer is enough - don't open tabs for everyday questions
     try:
         
@@ -284,25 +286,28 @@ def get_smart_intent(command):
 # -----------------------
 # Filled in for every command by get_ai_intent(): which intent, and whether a
 # web page is actually worth opening (big research-type questions only).
-_current_route = {"intent": "", "open_browser": False, "quick_reply": "", "source": "none"}
+class _Route(threading.local):              # per thread: two commands can be understood at the same moment
+    now = {"intent": "", "open_browser": False, "quick_reply": "", "source": "none"}
+
+
+_route = _Route()
 
 
 def browser_allowed():
     """True only if the router decided this request deserves a browser tab."""
-    return bool(_current_route.get("open_browser"))
+    return bool(_route.now.get("open_browser"))
 
 
 def get_ai_intent(command):
     """Understand the command with AI. If the AI is unavailable, fall back to the
     old keyword matcher so every existing feature keeps working."""
-    global _current_route
     # Exact YouTube-workflow / 30-day-plan phrases always win: the AI router otherwise maps
     # "start today's youtube workflow" to the generic 'workflow' list.
     try:
         from keyword_intents import detect
         pinned = detect(command)
         if pinned["intent"] in ("daily_clips", "channel_management"):
-            _current_route = {"intent": pinned["intent"], "open_browser": False,
+            _route.now = {"intent": pinned["intent"], "open_browser": False,
                               "quick_reply": "", "source": "keywords"}
             print(f"[INTENT] Keyword phrase -> {pinned['intent']}")
             return pinned
@@ -310,7 +315,7 @@ def get_ai_intent(command):
         pass
     result = intent_router.route(command) if ROUTER_AVAILABLE else None
     if result:
-        _current_route = result
+        _route.now = result
         data = intent_router.to_intent_data(result, command)
         print(f"[INTENT] AI router -> {data['intent']} ({result['source']}, "
               f"confidence {result['confidence']:.2f}, browser={result['open_browser']})")
@@ -326,7 +331,7 @@ def get_ai_intent(command):
     except Exception:
         pass
     explicit_web = bool(re.search(r"\b(search|look up|google|browse|open)\b", command))
-    _current_route = {"intent": data.get("intent", ""), "open_browser": explicit_web,
+    _route.now = {"intent": data.get("intent", ""), "open_browser": explicit_web,
                       "quick_reply": "", "source": "keywords"}
     return data
 
@@ -350,7 +355,7 @@ def _ask_int(prompt, default, low, high):
 def choose_video_format(command=""):
     """Shorts or proper videos? Uses what the user already said; asks only if they didn't."""
     from video_format import from_command, normalize, parse_answer, default_format
-    fmt = from_command(command) or normalize(_current_route.get("video_format"))
+    fmt = from_command(command) or normalize(_route.now.get("video_format"))
     if fmt:
         return fmt
     default = default_format()
@@ -418,7 +423,7 @@ def handle_clip_live(command, url=None, video_format=None, video_minutes=None):
             print(f"[LIVE CLIP ERROR] {type(error).__name__}: {error}")
             speak("Something went wrong while clipping the live stream.")
 
-    threading.Thread(target=_run, daemon=True).start()
+    tasks.thread(_run)
 
 
 # -----------------------
@@ -600,6 +605,8 @@ def execute(command):
         return
     # Instant commands (apps, windows, volume, time, directions...): no AI call needed
     if quick_commands.handle(command, speak_and_ui):
+        if tasks.current() and not tasks.current().intent:
+            jarvis_events.emit("intent", name="quick")
         if ML_AVAILABLE:
             try:
                 learner.log_command(command, category="quick")
@@ -609,7 +616,7 @@ def execute(command):
     # Screen, memory, files, deep research
     if skills.handle(original_command, speak_and_ui):
         return
-    if command.startswith("stop "):
+    if command.startswith("stop ") and not tasks.current():      # the robot handles "stop" itself
         target = command[5:].strip()
         request_cancel()
         speak(f"Stopping {target}.")
@@ -646,12 +653,12 @@ def execute(command):
             pass
 
     # Pure social message (hello / thanks / how are you): instant reply, no browser
-    if _current_route.get("quick_reply"):
-        speak_and_ui(_current_route["quick_reply"])
+    if _route.now.get("quick_reply"):
+        speak_and_ui(_route.now["quick_reply"])
         return
 
     # Router offline and nothing matched: old casual handler (answer only, no browser)
-    if (_current_route.get("source") == "keywords" and intent_data.get("intent") == "unknown"
+    if (_route.now.get("source") == "keywords" and intent_data.get("intent") == "unknown"
             and is_casual_query(command)):
         print("[EXECUTE] Detected as casual query")
         response = handle_casual_query(command)
@@ -661,6 +668,10 @@ def execute(command):
     target = intent_data.get("target", "")
     print(f"[EXECUTE] Intent detected: {intent}")
     jarvis_events.emit("intent", name=intent)
+
+    if intent in ("daily_clips", "youtube_shorts", "clip_live", "instagram_reels") and job_status.is_running():
+        speak("I'm still making a video. I do those one at a time, so ask me again when it's finished.")
+        return
 
     # -----------------------
     # 🌐 WEBSITE / SEARCH - SMART CONTEXT-AWARE OPENING
@@ -773,7 +784,7 @@ def execute(command):
             from daily import run_daily_clips, publish_schedule, _acquire_lock, _release_lock
             from keyword_intents import video_count
             from video_format import resolve as resolve_format, from_command, spec as format_spec
-            fmt = resolve_format(from_command(command) or _current_route.get("video_format"))
+            fmt = resolve_format(from_command(command) or _route.now.get("video_format"))
             minutes = choose_video_minutes(command) if fmt == "video" else None
             import clip_plan
             if "plan" in command.lower() and not clip_plan.active():
@@ -805,7 +816,7 @@ def execute(command):
                     finally:
                         _release_lock()
 
-                threading.Thread(target=_plan_day, daemon=True).start()
+                tasks.thread(_plan_day)
                 return
             count = video_count(command) or ask_daily_clip_count(default=3)
 
@@ -833,7 +844,7 @@ def execute(command):
                 finally:
                     _release_lock()
 
-            threading.Thread(target=_workflow, daemon=True).start()
+            tasks.thread(_workflow)
         except Exception as error:
             print(f"[DAILY CLIPS ERROR] {error}")
             speak("I could not start the daily clips batch.")
@@ -860,8 +871,7 @@ def execute(command):
             if choice in {"daily", "scan", "scan youtube", "daily clips"}:
                 count = ask_daily_clip_count()
                 speak(f"Starting the daily workflow for {fspec['label']} with {count} clips.")
-                threading.Thread(target=run_daily_clips, kwargs={"limit": count, "video_format": fmt,
-                                                                 "video_minutes": minutes}, daemon=True).start()
+                tasks.thread(lambda: run_daily_clips(limit=count, video_format=fmt, video_minutes=minutes))
                 return
             
             # Ask for video URL via terminal input
@@ -934,7 +944,7 @@ def execute(command):
     # -----------------------
     # 📱 INSTAGRAM REELS - Upload from video URL (like YouTube Shorts)
     # -----------------------
-    if intent == "instagram_reels" or (_current_route.get("source") == "keywords"
+    if intent == "instagram_reels" or (_route.now.get("source") == "keywords"
                                        and ("instagram" in command or "insta" in command)):
         try:
             print(f"[INSTAGRAM] Instagram upload command: {command}")
@@ -1553,7 +1563,7 @@ def execute(command):
                 link = media_handler.link(original_command)
                 if link:
                     # In the background, so you can keep talking to JARVIS
-                    threading.Thread(target=lambda: speak(media_handler.download(link, audio)), daemon=True).start()
+                    tasks.thread(lambda: speak(media_handler.download(link, audio)))
                     response = f"Downloading the {'audio' if audio else 'video'}. I'll tell you when it's done."
                 else:
                     response = "Copy the video's link first, then say download this video."
@@ -1846,7 +1856,7 @@ def _plan_on_open():
 def start_services(run_plan=True):
     """Everything that runs beside the conversation: today's plan, alerts, dashboard, app list"""
     if run_plan and not os.getenv("JARVIS_NO_PLAN"):
-        threading.Thread(target=_plan_on_open, name="plan-on-open", daemon=True).start()
+        tasks.start("Today's plan Short", _plan_on_open, "daily_clips", background=True)
     if NEW_FEATURES_AVAILABLE:
         try:
             # Set speak function for alerts

@@ -3,6 +3,8 @@
 import sys
 import threading
 
+import tasks
+
 
 class Cancelled(BaseException):
     """The user cancelled a question. Not an Exception, so a handler's `except Exception` can't carry on with a default."""
@@ -26,4 +28,6 @@ def clear_cancel():
 
 
 def is_cancelled():
-    return cancel_event.is_set() or shutdown_event.is_set()
+    """Should this thread stop? A task has its own switch, so stopping one never stops the others"""
+    task = tasks.current()
+    return (task.cancel if task else cancel_event).is_set() or shutdown_event.is_set()

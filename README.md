@@ -18,7 +18,7 @@ pip install -r requirements.txt
 copy .env.example .env
 ```
 
-Run `install_hotkey.bat` once to add the desktop shortcut, then press **Ctrl+Alt+J** or double-click it. You can also
+Run `install_hotkey.bat` once to add JARVIS to the Start Menu and desktop, then press **Ctrl+Alt+J** or double-click the icon. You can also
 double-click `JARVIS.pyw`. For the terminal version without the robot, run `python main.py`.
 
 Opening JARVIS on a day of the 30-day clip plan also makes that day's Short and schedules it on YouTube. To open him
@@ -41,8 +41,33 @@ without that, set the environment variable `JARVIS_NO_PLAN=1` first.
   `jarvis.db` on this PC; he never stores passwords, codes or card numbers. Learning from chat can be turned off in Settings.
 - "Research solid state batteries" writes a short report with links in `reports/`.
 - "Stop" ends what he is saying or doing. "Go to sleep" and "wake up" work too. Say "quit" to close him.
+- He roams: along the bottom of the screen, on top of your window, to the side to see what you're doing. Settings > Movement turns
+  that down or off. "Come here" brings him to the mouse, "go home" sends him back. Double-click him for a dance.
 - Size, movement, animation strength, voice, shortcuts, do not disturb and "Open with Windows" (off) are in Settings.
   He hides by himself for full-screen games, videos and presentations.
+
+### Several things at once, and the agents
+
+Ask for the next thing while he is still busy. Every running task is one file floating around him; hover over it to see what
+it is, who is on it and for how long. "What are you doing" lists them, "stop" ends the newest, "stop the DJ" ends that one and
+"stop everything" ends all.
+
+"Run my agents" brings the crew onto the screen, and each one carries the files of its own tasks. "Send my agents home" puts them away.
+
+| Agent | Does | Try |
+|---|---|---|
+| Scout | Looks at your screen | "What's on my screen?" |
+| DJ | Music | "Play some lofi" |
+| Tube | YouTube search | "Search YouTube for drone videos" |
+| Sage | Research with links | "Research electric cars in depth" |
+| Clipper | Shorts and Reels | "Run today's plan" |
+| Penny | Email, reminders, todos | "Remind me at 6 to call mum" |
+| Dash | Apps and quick PC jobs | "Open Spotify" |
+
+### How he listens
+
+The microphone stays open between commands, so a second command right after the first isn't lost. What you say goes to Groq's
+Whisper, or to Google if Groq's free limit is used up.
 
 ## Keys and accounts
 
@@ -89,7 +114,7 @@ Your home city and the caption style are in `settings.json`. The old web dashboa
 
 - **Microphone not detected:** make it the default input device in Windows, and allow desktop apps to use it.
 - **Odd answers or commands not understood:** Groq's free daily limit may be used up. Instant commands still work.
-- **Ctrl+Alt+J does nothing:** run `install_hotkey.bat` again; the shortcut must stay on the desktop.
+- **Ctrl+Alt+J does nothing:** run `install_hotkey.bat` again. The key belongs to the JARVIS shortcut in the Start Menu, so keep that one.
 - **The robot doesn't open:** see `logs/companion_crash.txt`.
 - **Something went wrong:** everything JARVIS prints is also in `logs/jarvis.log`.
 

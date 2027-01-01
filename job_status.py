@@ -7,6 +7,8 @@ import threading
 import time
 from collections import deque
 
+import tasks
+
 _lock = threading.Lock()
 _state = {}
 _log = deque(maxlen=400)
@@ -59,8 +61,9 @@ def cancel():
 
 
 def cancelled():
+    task = tasks.current()
     with _lock:
-        return _state["running"] and _state["cancelled"]
+        return _state["running"] and _state["cancelled"] or bool(task and task.cancel.is_set())
 
 
 def is_running():

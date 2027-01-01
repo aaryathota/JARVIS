@@ -88,3 +88,13 @@ def test_time_is_mumbai():
     from geolocation import get_user_location
     assert get_user_location()["timezone"] == "Asia/Kolkata"
     assert qc._clock().utcoffset().total_seconds() == 5.5 * 3600
+
+
+def test_youtube_and_google_searches(monkeypatch):
+    opened, said = [], []
+    monkeypatch.setattr(qc.webbrowser, "open", opened.append)
+    monkeypatch.setattr(qc, "_top_videos", lambda q: [{"id": "abc", "title": f"Best {q}", "channel": "Chan"}])
+    for command in ("search youtube for cats", "youtube search cats", "search cats on youtube"):
+        assert qc.handle(command, said.append) and opened[-1].endswith("search_query=cats") and "Best cats" in said[-1]
+    assert qc.handle("play blinding lights on youtube", said.append) and opened[-1].endswith("watch?v=abc")
+    assert qc.handle("search for cats", said.append) and opened[-1] == "https://www.google.com/search?q=cats"

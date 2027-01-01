@@ -9,6 +9,7 @@ from datetime import datetime
 from urllib.parse import quote_plus
 
 import desktop_control as pc
+import jarvis_events
 import navigation as nav
 
 _POLITE = re.compile(r"^(?:(?:hey|ok|okay|hi)\s+)?(?:jarvis[, ]+)?(?:(?:can|could|will|would) you\s+)?(?:please\s+)?")
@@ -138,19 +139,43 @@ def _here(origin):
     return "" if origin in ("here", "my location", "my current location", "current location") else origin
 
 
+def _youtube(c, say):
+    m = re.fullmatch(r"(?:search|look up|find)(?: for)? (.+) (?:on|in) youtube|(?:search )?youtube(?: for| search) (.+)"
+                     r"|search (?:on )?youtube(?: for)? (.+)|(?P<play>(?:play|watch|put on) (.+) (?:on|in|from) youtube)", c)
+    if not m:
+        return False
+    jarvis_events.emit("intent", name="youtube")
+    query = next(g for g in (*m.groups()[:3], m.group(5)) if g)
+    found = _top_videos(query)
+    if m.group("play") and found:
+        webbrowser.open("https://www.youtube.com/watch?v=" + found[0]["id"])
+        say(f"Playing {found[0]['title']}.")
+        return True
+    webbrowser.open("https://www.youtube.com/results?search_query=" + quote_plus(query))
+    say(f"The top result is {found[0]['title']}, by {found[0].get('channel') or 'an unknown channel'}." if found
+        else f"Here's YouTube for {query}.")
+    return True
+
+
+def _top_videos(query):
+    """The first results, without using up the YouTube quota your uploads need"""
+    try:
+        import yt_dlp
+        with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "extract_flat": True, "socket_timeout": 8}) as y:
+            return [v for v in y.extract_info(f"ytsearch3:{query}", download=False)["entries"] if v.get("id") and v.get("title")]
+    except Exception as e:
+        print(f"[YOUTUBE] Search failed: {type(e).__name__}")
+        return []
+
+
 def _search(c):
-    for pattern, url in (
-            (r"(?:search|look up|find) (.+) on youtube|(?:search )?youtube(?: for| search) (.+)|search on youtube(?: for)? (.+)",
-             "https://www.youtube.com/results?search_query="),
-            (r"(?:search|look up) (.+) on google|(?:search )?google(?: for)? (.+)|search on google(?: for)? (.+)|search for (.+)",
-             "https://www.google.com/search?q=")):
-        m = re.fullmatch(pattern, c)
-        if m:
-            query = next(g for g in m.groups() if g)
-            if query.split()[0] in ("maps", "drive", "docs", "earth", "calendar", "sheets"):
-                return None
-            webbrowser.open(url + quote_plus(query))
-            return query
+    m = re.fullmatch(r"(?:search|look up) (.+) on google|(?:search )?google(?: for)? (.+)|search on google(?: for)? (.+)|search for (.+)", c)
+    if m:
+        query = next(g for g in m.groups() if g)
+        if query.split()[0] in ("maps", "drive", "docs", "earth", "calendar", "sheets"):
+            return None
+        webbrowser.open("https://www.google.com/search?q=" + quote_plus(query))
+        return query
     return None
 
 
@@ -172,6 +197,8 @@ def handle(command, say):
                 print(f"[QUICK] {combo}")
                 return True
         if _time_and_pc(c, say) or _navigate(c, say):
+            return True
+        if _youtube(c, say):
             return True
         if query := _search(c):
             say(f"Searching for {query}.")

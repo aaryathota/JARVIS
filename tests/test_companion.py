@@ -13,6 +13,7 @@ import job_status
 import long_memory
 import screen_reader
 import skills
+import tasks
 import utils
 import voice
 from companion import brain as brains
@@ -96,7 +97,7 @@ def test_settings_reject_nonsense(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "FILE", str(tmp_path / "companion.json"))
     (tmp_path / "companion.json").write_text('{"size": 99, "movement": "fly", "listen": "push", "unknown": 1, "energy": "x"}')
     values = settings.load()
-    assert (values["size"], values["movement"], values["listen"], values["energy"]) == (1.5, "gentle", "push", 0.8)
+    assert (values["size"], values["movement"], values["listen"], values["energy"]) == (1.5, "playful", "push", 0.8)
     assert "unknown" not in values
     settings.save(values)
     assert settings.load() == values
@@ -182,9 +183,12 @@ def _write(path):
 
 # ------------------------------------------------------------------ microphone
 class FakeMicrophone:
-    """Silence, one block every 5 ms, until closed"""
-    SAMPLE_RATE, SAMPLE_WIDTH, CHUNK = 16000, 2, 1024
+    """Blocks of sound every few ms: silence, or what a test puts in `tape`"""
     opened = closed = 0
+    tape = []
+
+    def __init__(self, **_):
+        pass
 
     def __enter__(self):
         FakeMicrophone.opened += 1
@@ -192,25 +196,46 @@ class FakeMicrophone:
         return self
 
     def __exit__(self, *_):
-        self.stream.close()
+        FakeMicrophone.closed += 1
 
     def read(self, size):
-        time.sleep(0.005)
-        return bytes(size * 2)
+        time.sleep(0.003)
+        return FakeMicrophone.tape.pop(0) if FakeMicrophone.tape else bytes(size * 2)
 
-    def close(self):
-        FakeMicrophone.closed += 1
+
+class FakeDetector:
+    """Loud means speech"""
+    def __call__(self, block, loudness):
+        return 1.0 if loudness > 500 else 0.0
+
+    def reset(self):
+        pass
+
+
+LOUD, HUSH = b"\x00\x20" * voice.BLOCK, bytes(voice.BLOCK * 2)
 
 
 @pytest.fixture
 def mic(monkeypatch):
     monkeypatch.setattr(voice.sr, "Microphone", FakeMicrophone)
-    monkeypatch.setattr(voice.sr, "AudioSource", object)
+    monkeypatch.setattr(voice, "_Detector", FakeDetector)
+    monkeypatch.setattr(voice, "_ear", voice._Ear())
+    monkeypatch.setattr(voice, "transcribe", lambda sound: f"{len(sound) // len(HUSH)} blocks")
     monkeypatch.setattr(voice, "typed", queue.Queue())
     monkeypatch.setattr(voice, "MUTED", False)
     monkeypatch.setattr(voice, "LISTENING_ACTIVE", True)
     FakeMicrophone.opened = FakeMicrophone.closed = 0
-    return FakeMicrophone
+    FakeMicrophone.tape = []
+    yield FakeMicrophone
+    voice.LISTENING_ACTIVE = False                              # ends this test's ear thread
+    time.sleep(0.05)
+
+
+def _until(true, seconds=2):
+    limit = time.monotonic() + seconds
+    while not true() and time.monotonic() < limit:
+        time.sleep(0.01)
+    return true()
 
 
 def _later(seconds, work):
@@ -218,10 +243,10 @@ def _later(seconds, work):
     return time.monotonic()
 
 
-def test_typing_closes_the_microphone_at_once(mic):
+def test_typing_ends_the_wait_at_once(mic):
     began = _later(0.15, lambda: voice.type_in("what's the time"))
     assert voice.listen() == "what's the time"
-    assert time.monotonic() - began < 1 and mic.opened == mic.closed == 1
+    assert time.monotonic() - began < 1
 
 
 def test_sleep_closes_the_microphone_at_once(mic, monkeypatch):
@@ -229,7 +254,7 @@ def test_sleep_closes_the_microphone_at_once(mic, monkeypatch):
     monkeypatch.setattr(voice, "should_stop", lambda forced: asleep.is_set())
     began = _later(0.15, asleep.set)
     assert voice.listen() == ""
-    assert time.monotonic() - began < 1 and mic.closed == 1
+    assert _until(lambda: mic.closed == 1) and time.monotonic() - began < 1
 
 
 def test_letting_go_of_the_talk_key_ends_the_phrase(mic, monkeypatch):
@@ -237,7 +262,27 @@ def test_letting_go_of_the_talk_key_ends_the_phrase(mic, monkeypatch):
     assert voice.listen() == "" and mic.opened == 0            # muted: not even opened
     began = _later(0.15, voice.finish_phrase)
     assert voice.listen(push_to_talk=True) == ""
-    assert time.monotonic() - began < 1 and mic.opened == mic.closed == 1
+    assert _until(lambda: mic.opened == mic.closed == 1) and time.monotonic() - began < 1
+
+
+def test_the_first_words_and_the_next_command_are_not_lost(mic):
+    """Two commands a second apart: both arrive whole, though the first is still being understood when the second starts"""
+    mic.tape = [HUSH] * 30 + [LOUD] * 25 + [HUSH] * 30 + [LOUD] * 40 + [HUSH] * 30
+    heard = [voice.listen(), voice.listen()]
+    assert [int(h.split()[0]) for h in heard] == [25 + 15 + 9, 40 + 13 + 9]      # speech, a bit before it, a bit after
+    assert mic.opened == 1
+
+
+@pytest.mark.parametrize("heard,command", [
+    ("Hey Jarvis, what's on my screen?", "Hey Jarvis what's on my screen"), ("Remind me to call mum at 6.30.", "Remind me to call mum at 6:30"),
+    ("Open Spotify, and play some lofi!", "Open Spotify and play some lofi"), ("How much is 3.14 times 2?", "How much is 3.14 times 2")])
+def test_whisper_text_becomes_a_command(heard, command):
+    assert voice._tidy(heard) == command
+
+
+def test_sounds_that_are_not_words_are_dropped():
+    assert all(voice._IMAGINED.fullmatch(t) for t in ("Thank you for watching!", "Ssshh.", "...", "you"))
+    assert not any(voice._IMAGINED.fullmatch(t) for t in ("Run my agents.", "You can talk", "Show my calendar"))
 
 
 # ------------------------------------------------------------------ questions, cancel
@@ -247,18 +292,41 @@ def brain(monkeypatch):
     b = brains.Brain(lambda kind, data: told.append((kind, data)))
     monkeypatch.setattr(voice, "typed", queue.Queue())
     b.voice, b.told = voice, told
+    monkeypatch.setattr(voice, "other_listener", lambda: b._listen_for_task if tasks.current() else None)
     yield b
+    for task in tasks.running():
+        tasks.cancel(task)
     control.clear_cancel()
     brains.jarvis_events._listeners.clear()
+    assert _until(lambda: not tasks._running)
+
+
+def _command(brain, work, text="do it", intent=""):
+    """Run work as a command; returns (task, [its result or the exception that ended it])"""
+    result = []
+
+    def run():
+        try:
+            result.append(work())
+        except BaseException as e:
+            result.append(e)
+    return tasks.start(text, run, intent), result
 
 
 def test_questions_take_only_the_typed_answer(brain):
     voice.typed.put("an earlier command")
-    brain.details = ["[EMAIL] Subject: x", "SUBJECT: Hello", "Hi Ravi,", "====="]
-    _later(0.1, lambda: brain.send("yes"))
-    assert brain.ask("→ Send this email? (yes/no): ") == "yes"
-    kind, data = brain.told[0]
-    assert (kind, data["text"], data["details"]) == ("question", "Send this email? (yes/no)", "SUBJECT: Hello\nHi Ravi,")
+
+    def work():
+        tasks.current().details = ["[EMAIL] Subject: x", "SUBJECT: Hello", "Hi Ravi,", "====="]
+        return brain.ask("→ Send this email? (yes/no): ")
+    _, result = _command(brain, work)
+    assert _until(lambda: brain.asking)
+    brain._do("yes", spoken=True)                               # overheard: never an answer
+    assert result == []
+    brain.send("yes")
+    assert _until(lambda: result) and result == ["yes"]
+    data = next(d for k, d in brain.told if k == "question")
+    assert (data["text"], data["details"]) == ("Send this email? (yes/no)", "SUBJECT: Hello\nHi Ravi,")
     assert voice.typed.get_nowait() == "an earlier command"
 
 
@@ -268,35 +336,83 @@ def test_cancelling_a_question_stops_the_command(brain):
             return int(brain.ask("How many clips?") or 2)
         except Exception:
             return 2                                            # the default an old handler would carry on with
-    _later(0.1, brain.cancel)
-    with pytest.raises(control.Cancelled):
-        handler()
-
-
-def test_stop_word_cancels_instead_of_queueing(brain):
-    brain.busy = True
+    _, result = _command(brain, handler)
+    assert _until(lambda: brain.asking)
     brain.send("Stop")
-    assert control.is_cancelled() and voice.typed.empty()
+    assert _until(lambda: result) and isinstance(result[0], control.Cancelled)
 
 
-def test_overheard_talk_is_not_shown_or_saved(brain, memory, monkeypatch):
+def test_a_spoken_question_gets_the_next_phrase(brain):
+    _, result = _command(brain, voice.listen)
+    assert _until(lambda: brain._ears)
+    brain._do("at five", spoken=True)
+    assert _until(lambda: result) and result == ["at five"]
+
+
+def _job():
+    while not control.is_cancelled():
+        time.sleep(0.01)
+    return "stopped"
+
+
+def test_several_tasks_run_at_once_and_stop_one_by_one(brain):
+    music, a = _command(brain, _job, "play some lofi", "play_music")
+    search, b = _command(brain, _job, "search youtube for cats", "youtube")
+    look, c = _command(brain, _job, "research cars", "research")
+    assert [t.agent for t in tasks.running()] == ["dj", "tube", "sage"] and brain.busy
+    brain.cancel("dj")
+    assert _until(lambda: a) and b == c == []
+    brain.cancel()                                              # the newest
+    assert _until(lambda: c) and b == []
+    brain.cancel("all")
+    assert _until(lambda: b) and not brain.busy
+
+
+def test_a_background_job_keeps_its_task_and_its_own_stop_switch(brain):
+    stopped = []
+    task, result = _command(brain, lambda: tasks.thread(lambda: stopped.append(_job())), "run today's plan", "daily_clips")
+    assert _until(lambda: result) and task in tasks.running()
+    control.clear_cancel()                                      # what every new command does
+    tasks.cancel(task)
+    assert _until(lambda: stopped == ["stopped"])
+
+
+def test_quieting_a_reminder_does_not_stop_the_work(brain, monkeypatch):
+    task, result = _command(brain, _job, "research cars", "research")
+    monkeypatch.setattr(utils, "SPEAKING", True)                # a reminder is being read out
+    assert brain.cancel() == [] and not task.cancel.is_set()
+    monkeypatch.setattr(utils, "speaker", task)                 # now it is the task's own answer
+    assert brain.cancel() == [task]
+
+
+@pytest.mark.parametrize("text,name", [
+    ("Run my agents", "agents"), ("hey Jarvis run my agent", "agents"), ("show me my agents", "agents"), ("Send my agents home", "agents_home"),
+    ("stop jarvis", "stop"), ("Jarvis stop", "stop"), ("stop the DJ", "stop_agent"), ("stop all tasks", "stop_all"), ("come here", "come"),
+    ("what are my agents doing", "status"), ("stop the music", None), ("play some music", None), ("run today's plan", None), ("cancel my reminder", None)])
+def test_commands_about_the_robot(text, name):
+    assert brains.own_command(text) == name
+
+
+def test_overheard_talk_is_not_shown_or_saved(brain, memory):
     class Main:
         speak = staticmethod(print)
 
         @staticmethod
         def process_audio(text):
             brains.jarvis_events.emit("intent", name="ignore" if "dinner" in text else "chat")
-    brain.main, brain.thread = Main, threading.current_thread()
+    brain.main = Main
     brain._do("what should we cook for dinner then", spoken=True)
+    assert _until(lambda: not tasks._running)
     assert "user" not in [k for k, _ in brain.told] and memory.chat() == []
     brain._do("how tall is everest", spoken=True)
+    assert _until(lambda: not tasks._running)
     assert ("user", {"text": "how tall is everest"}) in brain.told and len(memory.chat()) == 1
 
 
 def test_cancel_stops_a_video_job_before_the_next_clip():
     job_status.start(2)
     assert not job_status.cancelled()
-    control.request_cancel()
+    job_status.cancel()
     assert job_status.cancelled()
     job_status.finish([])
     assert job_status.snapshot()["step"] == "Cancelled" and not job_status.cancelled()
@@ -323,3 +439,26 @@ def test_pages_can_only_call_services():
 
 def test_spoken_text_has_no_symbols():
     assert utils._for_the_ear("**Done** `now` 🎉 https://x.y/z").split() == ["Done", "now", "the", "link"]
+
+
+def test_reading_the_screen_leaves_other_windows_calls_alone():
+    """Declaring GetMonitorInfoW for screen_reader once broke the full-screen check, every second, until he was restarted"""
+    import ctypes
+    from companion import windows
+    assert screen_reader._user32 is not windows.user32 and windows.user32 is not ctypes.windll.user32
+    picture, title = screen_reader.capture()
+    assert picture.width > 100 and windows.full_screen_app() in (True, False)
+
+
+def test_only_the_window_thread_touches_qt():
+    """Emitting Qt signals from several threads crashed him (c0000005 in Qt6Core.dll)"""
+    from pathlib import Path
+    for name in ("brain", "services", "hotkeys"):
+        assert ".emit(" not in Path(brains.__file__).with_name(name + ".py").read_text(encoding="utf-8")
+
+
+def test_open_pages_do_not_take_each_others_answers():
+    """Panel and control centre both counted from 1 on one shared reply line, so the chat could come up empty"""
+    from pathlib import Path
+    page = Path(brains.__file__).parent / "web" / "ui.js"
+    assert "number = Math.floor(Math.random() * 1e9)" in page.read_text(encoding="utf-8")

@@ -9,7 +9,7 @@ DEFAULTS = {
     "welcomed": False,             # first-run card shown
     "listen": "always",            # always | push
     "size": 1.0,                   # 0.7 - 1.5
-    "movement": "gentle",          # still | gentle | playful
+    "movement": "playful",         # still | gentle | playful
     "energy": 0.8,                 # animation intensity, 0 - 1
     "talkative": True,             # small speech bubbles of his own
     "quiet": False,                # do not disturb
