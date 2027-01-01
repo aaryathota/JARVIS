@@ -1,14 +1,19 @@
 """
-JARVIS Developer Tools - explain, debug, check and format the code you copied, test an API, run git
+JARVIS Developer Tools - write code, explain, debug, check and format the code you copied, test an API, run git
 """
 
+import os
 import re
 import subprocess
+from datetime import datetime
 
 import clipboard
 from ai import ask_ai
 from ai_features import OFFLINE, subject
 
+CODE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "generated_projects")
+_ENDINGS = {"python": "py", "py": "py", "javascript": "js", "js": "js", "java": "java", "c": "c", "cpp": "cpp", "c++": "cpp", "html": "html",
+            "css": "css", "sql": "sql", "typescript": "ts", "csharp": "cs", "c#": "cs", "bash": "sh", "powershell": "ps1"}
 COPY_FIRST = "Copy the code first, then ask me again."
 
 
@@ -25,19 +30,37 @@ def web_address(command):
 
 
 class DeveloperTools:
+    def write_code(self, command):
+        """Write the code, save it and open it in Notepad. It is never run."""
+        answer = ask_ai(f"The user asked: \"{command}\". Write complete, correct code for it, with short comments a student can follow. Python, unless "
+                        "they want another language. Reply with one or two short plain sentences on what it does and how to run it, then "
+                        "all of the code in ONE fenced code block that names its language.", 4000, hard=True)
+        if not answer:
+            return OFFLINE
+        block = re.search(r"```([\w+#]*)[^\n]*\n(.*?)(?:```|\Z)", answer, re.S)
+        if not block:
+            return answer
+        os.makedirs(CODE, exist_ok=True)
+        slug = re.sub(r"\W+", "-", command.lower()).strip("-")[:40]
+        path = os.path.join(CODE, f"{datetime.now():%Y%m%d_%H%M%S}_{slug}.{_ENDINGS.get(block[1].lower(), 'txt')}")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(block[2])
+        subprocess.Popen(["notepad.exe", path])
+        return f"{answer[:block.start()].strip()} It's open in Notepad."
+
     def explain_code(self, command):
         code = subject(command, ["explain", "code", "snippet", "programming", "please"])
         if not code:
             return COPY_FIRST
         return ask_ai("Explain this code, or programming topic, to a student in at most five short spoken sentences. "
-                        f"No markdown.\n\n{code}", 700) or OFFLINE
+                        f"No markdown.\n\n{code}", 700, hard=True) or OFFLINE
 
     def debug_code(self):
         code = clipboard.text()[:8000]
         if not code:
             return COPY_FIRST
         return ask_ai("Find the real bugs in this code. In at most five short spoken sentences say what is wrong, where, "
-                        f"and the fix. If you see none, say so. No markdown.\n\n{code}", 900) or OFFLINE
+                        f"and the fix. If you see none, say so. No markdown.\n\n{code}", 900, hard=True) or OFFLINE
 
     def test_api(self, command):
         import requests

@@ -605,7 +605,7 @@ def execute(command):
         force_shutdown()
         return
     # Instant commands (apps, windows, volume, time, directions...): no AI call needed. "Switch to Claude" means the AI, not the app.
-    if not re.search(r"\b(?:claude|groq|cloud)$", command) and quick_commands.handle(command, speak_and_ui):
+    if not re.search(r"\b(?:claude|groq|cloud|auto(?:matic)?(?: mode)?)$", command) and quick_commands.handle(command, speak_and_ui):
         if tasks.current() and not tasks.current().intent:
             jarvis_events.emit("intent", name="quick")
         if ML_AVAILABLE:
@@ -1077,7 +1077,7 @@ def execute(command):
             print(f"[SUGGESTIONS] Fallback: {e}")
             speak("I can help with that! Let me get you some ideas...")
             try:
-                answer = ask_ai_text(f"Give me 3 good suggestions about: {target}")
+                answer = ask_ai_text(f"Give me 3 good suggestions about: {target}", hard=_route.now.get("hard", False))
                 speak(answer)
             except:
                 speak("I'm having trouble with suggestions right now")
@@ -1092,7 +1092,7 @@ def execute(command):
             if ML_AVAILABLE:
                 learner.log_command(command, category="make_suggestions", success=True)
             speak("Great! Let me suggest the best tools and approach...")
-            answer = ask_ai_text(f"What are the best tools and tips for making/creating: {target}")
+            answer = ask_ai_text(f"What are the best tools and tips for making/creating: {target}", hard=_route.now.get("hard", False))
             speak(answer)
             
             # Open Google search for the topic (not GitHub/Stack Overflow)
@@ -1106,7 +1106,7 @@ def execute(command):
             print(f"[MAKE] Fallback: {e}")
             speak("I can help you create that! Let me get you some tips...")
             try:
-                answer = ask_ai_text(f"What are the best tools and tips for making/creating: {target}")
+                answer = ask_ai_text(f"What are the best tools and tips for making/creating: {target}", hard=_route.now.get("hard", False))
                 speak(answer)
             except:
                 pass
@@ -1157,7 +1157,7 @@ def execute(command):
     if intent == "memory_recall":
         try:
             if long_memory.all_memories():
-                speak_and_ui(ask_ai_text(original_command) or "I couldn't reach the AI just now. Try again in a minute.")
+                speak_and_ui(ask_ai_text(original_command, hard=_route.now.get("hard", False)) or "I couldn't reach the AI just now. Try again in a minute.")
             else:
                 speak("I don't have anything saved")
         except:
@@ -1580,7 +1580,9 @@ def execute(command):
     if intent == "developer" and DEVELOPER_TOOLS_AVAILABLE:
         try:
             print("[DEVELOPER] Processing developer command")
-            if "format" in command:
+            if re.search(r"\b(?:write|create|generate)\b|\bmake (?:me )?an?\b", command):
+                response = developer_tools.write_code(original_command)
+            elif "format" in command:
                 response = developer_tools.format_code()
             elif "error" in command or "syntax" in command:
                 response = developer_tools.find_syntax_errors()
@@ -1768,7 +1770,7 @@ def execute(command):
         
         # For everything else: ask the AI
         print("[AI] Asking...")
-        response = ask_ai_text(command)
+        response = ask_ai_text(command, hard=_route.now.get("hard", False))
         
         # No answer
         if not response:

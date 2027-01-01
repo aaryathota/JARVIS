@@ -29,16 +29,17 @@ def handle(command, say):
 
 def _which_ai(plain, say):
     import ai
-    if m := re.fullmatch(r"(?:use|switch (?:to|over to)|change to|go (?:back )?to) (claude|cloud|groq|grok|grock)(?: ai| api)?(?: instead| now)?", plain):
-        name = "claude" if m[1] in ("claude", "cloud") else "groq"
+    if m := re.fullmatch(r"(?:use|switch (?:to|over to)|change to|go (?:back )?to) (claude|cloud|groq|grok|grock|auto(?:matic)?|both)(?: ai| api| mode)?(?: instead| now)?", plain):
+        name = "claude" if m[1] in ("claude", "cloud") else "auto" if m[1] in ("auto", "automatic", "both") else "groq"
         trouble = ai.use(name)
         if not trouble:
             settings.save({**settings.load(), "ai": name})
             jarvis_events.emit("ai", name=name)
-        say(trouble or f"Okay, I'm using {name.title()} now.")
+        say(trouble or ("Okay. Groq takes the quick things and Claude the hard ones." if name == "auto" else f"Okay, I'm using {name.title()} now."))
         return True
     if re.fullmatch(r"(?:what|which) (?:ai|model|brain) are you (?:using|running|on)(?: now| right now)?|are you using (?:claude|groq)(?: now)?", plain):
-        say(f"I'm using {ai.chosen.title()}." + (f" But last time, {ai.problem}." if ai.chosen == "claude" and ai.problem else ""))
+        say(("Both: Groq for quick things, Claude for coding and hard questions." if ai.chosen == "auto" else f"I'm using {ai.chosen.title()}.")
+            + (f" But the last time I asked Claude, {ai.problem}." if ai.chosen != "groq" and ai.problem else ""))
         return True
     return False
 

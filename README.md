@@ -4,7 +4,7 @@ A small 3D robot that lives on your Windows desktop. Talk or type (no wake word)
 music, directions, weather, news, email, todos, expenses, alerts, and clipping videos into YouTube Shorts and
 Instagram Reels.
 
-Common commands run instantly without AI. Everything else goes to the AI: Groq (free), or Claude if you switch to it.
+Common commands run instantly without AI. Everything else goes to the AI: Groq (free) for quick things, Claude for coding and hard questions.
 
 ## Setup
 
@@ -49,12 +49,17 @@ without that, set the environment variable `JARVIS_NO_PLAN=1` first.
 - Size, movement, animation strength, voice, shortcuts, do not disturb and "Open with Windows" (off) are in Settings.
   He hides by himself for full-screen games, videos and presentations.
 
-### Groq or Claude
+### Groq and Claude
 
-Say "use Claude" or "use Groq", or choose in Settings > Thinking. It switches at once and is remembered. Both get the same memories,
-which stay on this PC. Claude is paid for through a Claude Console account (a Claude Pro plan does not include it). If Claude can't
-answer, he says why and Groq answers instead. Set `CLAUDE_MODEL` in `.env` for a cheaper model, such as `claude-haiku-5-5`.
-Hearing you, choosing the action and noticing facts to remember always use Groq.
+By default (Auto) Groq takes the quick things, and Claude takes coding, comparisons, plans, research reports, files and questions about your
+screen. Say "use Claude", "use Groq" or "use auto", or choose in Settings > Thinking. If one can't answer, the other does, and he says why.
+
+Claude runs through [Claude Code](https://code.claude.com) signed in with your own Claude plan: no API key, but it shares the plan's limits with
+your other Claude use. He starts it with no tools, files or settings, so it can only answer. `CLAUDE_MODEL=claude-sonnet-5-6` in `.env` is
+lighter on the plan. Both get the same memories, which stay on this PC. Hearing you, choosing the action and noticing facts to remember always
+use Groq.
+
+"Write a python function that ..." saves the code in `generated_projects/` and opens it in Notepad. He never runs it.
 
 ### Several things at once, and the agents
 
@@ -86,7 +91,6 @@ Fill in `.env` (never commit it). Only the Groq key is needed to start:
 | Setting | For | Where to get it |
 |---|---|---|
 | `GROQ_API_KEY` | Understanding commands, answers, captions | https://console.groq.com/keys |
-| `ANTHROPIC_API_KEY` | Optional: answers, screen, research and captions by Claude | https://platform.claude.com/settings/keys |
 | `EMAIL_SENDER`, `EMAIL_PASSWORD` | Gmail | A Gmail app password, not your normal password |
 | `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` | Playing music | https://developer.spotify.com/dashboard, with redirect URI `http://127.0.0.1:9999/callback` |
 

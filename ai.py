@@ -1,17 +1,21 @@
 """
-Talks to the AI you chose: Groq (free) or Claude (paid, needs ANTHROPIC_API_KEY). use("claude") switches at once.
+Talks to the AI: Groq (free, quick) and Claude (through Claude Code, on your own Claude plan). use() switches at once:
+"auto" gives Claude the hard questions and Groq the rest, "claude" and "groq" send everything to one of them.
 
-If Claude can't answer (no credit, no key, no internet) Groq answers instead, and `problem` says why. What JARVIS remembers
-about you and the conversation is kept on this PC and sent along with a question, so both know the same things.
+If Claude can't answer (limit used up, not signed in, no internet) Groq answers instead, and `problem` says why. What JARVIS
+remembers about you and the conversation is kept on this PC and sent along with a question, so both know the same things.
 Always on Groq: hearing you (Whisper), choosing which feature a command is for, and noticing facts worth remembering.
 """
 
 import base64
-import importlib.util
 import io
 import json
 import os
 import re
+import shutil
+import subprocess
+import tempfile
+import time
 from groq import Groq
 from dotenv import load_dotenv
 import jarvis_events
@@ -21,7 +25,8 @@ _ENV = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
 load_dotenv(_ENV)
 
 CLAUDE_MODEL = os.getenv("CLAUDE_MODEL", "").strip() or "claude-opus-5-6"
-chosen = "groq"             # the robot's settings change this, through use()
+chosen = "auto"             # the robot's settings change this, through use()
+_resting = 0                # Claude isn't asked before this time: the plan's limit is used up
 problem = ""                # why Claude couldn't answer the last question
 
 _client = None
@@ -30,6 +35,15 @@ DETAIL_PHRASES = (
     "in detail", "deep dive", "be thorough", "long answer", "step by step",
     "explain fully", "comprehensive",
 )
+
+
+_HARD = re.compile(r"\b(?:code|coding|algorithm|recursi(?:on|ve)|time complexity|database|debug|regex|sql|python|javascript|java|html|css|stack trace|traceback|compare|pros and cons|trade-?offs?"
+                   r"|prove|derive|analy[sz]e|essay|strategy|study plan|business plan|think (?:hard|carefully))\b", re.I)
+
+
+def is_hard(text):
+    """Is this a question for Claude? The router's own judgement is added to this for spoken commands."""
+    return _wants_detail(text) or len(text) > 400 or bool(_HARD.search(text))
 
 
 def _wants_detail(prompt):
@@ -55,49 +69,67 @@ def _get_client():
     return _client
 
 
-def _claude_key():
-    load_dotenv(_ENV)                                  # a key added to .env while JARVIS runs works without a restart
-    return os.getenv("ANTHROPIC_API_KEY", "").strip()
+def _claude_program():
+    """Claude Code's program file, or ''. Only the .exe: a .cmd loses the empty --tools, which is what keeps Claude to answering."""
+    own = os.path.expanduser(r"~\.local\bin\claude.exe")
+    return own if os.path.exists(own) else shutil.which("claude.exe") or ""
 
 
 def use(name):
-    """Switch to "groq" or "claude". Returns what stands in the way, or ''."""
-    global chosen, problem
-    if name == "claude":
-        if not _claude_key():
-            return "I need a Claude key first. Put it in the .env file as ANTHROPIC_API_KEY, then ask me again."
-        if importlib.util.find_spec("anthropic") is None:
-            return "The anthropic package isn't installed yet, so I can't reach Claude."
-    chosen, problem = name, ""
+    """Switch to "auto", "groq" or "claude". Returns what stands in the way, or ''."""
+    global chosen, problem, _resting
+    if name == "claude" and not _claude_program():
+        return "I reach Claude through Claude Code, and it isn't installed on this PC."
+    chosen, problem, _resting = name, "", 0
     return ""
 
 
+def uses_claude(hard=False):
+    """Will Claude get this question? In auto mode: only if it is hard, and the plan's limit isn't used up"""
+    return (chosen == "claude" or chosen == "auto" and hard) and time.time() >= _resting and bool(_claude_program())
+
+
 def _ask_claude(content, big=False):
-    """Claude's answer as text, or None. `content` is text or a list of Claude content blocks."""
-    global problem
-    before = problem
+    """Claude's answer as text, or None. `content` is text or a list of Claude content blocks.
+    Runs Claude Code signed in as you, so it counts towards your Claude plan. It gets no tools, settings or files: it can only answer."""
+    global problem, _resting
+    before, result, limits = problem, {}, {}
+    # without these it would use an API key (and its bill) instead of your plan, or act as part of another Claude session
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("ANTHROPIC", "CLAUDE"))}
     try:
-        import anthropic
-        client = anthropic.Anthropic(api_key=_claude_key(), timeout=180 if big else 60, max_retries=1)
-        answer = client.beta.messages.create(
-            model=CLAUDE_MODEL, max_tokens=16000,      # room for its thinking too; the prompts set the length
-            output_config={"effort": "medium" if big else "low"}, messages=[{"role": "user", "content": content}],
-            betas=["server-side-fallback-2026-07-01"], fallbacks="default")      # another Claude answers if this one declines
-        text = "".join(block.text for block in answer.content if block.type == "text").strip()
-        if answer.stop_reason != "refusal" and text:
+        answer = subprocess.run(
+            [_claude_program(), "-p", "--safe-mode", "--tools", "", "--strict-mcp-config", "--disable-slash-commands",
+             "--no-session-persistence", "--setting-sources", "", "--model", CLAUDE_MODEL, "--effort", "medium" if big else "low",
+             "--system-prompt", "You are the thinking part of JARVIS, a voice assistant. Answer from the message itself: you have no tools.",
+             "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
+            input=json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n", capture_output=True, text=True,
+            encoding="utf-8", errors="replace", env=env, cwd=tempfile.gettempdir(), timeout=240 if big else 90,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        for line in answer.stdout.splitlines():
+            data = json.loads(line) if line.startswith("{") else {}
+            if data.get("type") == "result":
+                result = data
+            elif data.get("type") == "rate_limit_event":
+                limits = data.get("rate_limit_info") or {}
+        text = str(result.get("result") or "").strip()
+        if text and not result.get("is_error") and result.get("stop_reason") != "refusal":
             problem = ""
             return text
-        problem = "it declined that one"
-    except ImportError:
-        problem = "the anthropic package isn't installed"
-    except anthropic.AuthenticationError:
-        problem = "it didn't accept the key in .env"
-    except anthropic.RateLimitError:
-        problem = "it is busy, or you reached its limit"
-    except anthropic.APIStatusError as e:
-        problem = "your Claude API account has no credit left" if "credit balance" in str(e).lower() else f"it had a problem ({e.status_code})"
-    except anthropic.APIConnectionError:
-        problem = "I couldn't reach it"
+        if result.get("api_error_status") == 429 or limits.get("status") == "rejected" or re.search(r"\blimit\b", text, re.I):
+            _resting = limits.get("resetsAt") or time.time() + 900
+            problem = f"your Claude plan's limit is used up until about {time.strftime('%I:%M %p', time.localtime(_resting)).lstrip('0')}"
+        elif result.get("api_error_status") == 401 or re.search(r"/login|logged in|api key", text, re.I):
+            problem = "Claude Code isn't signed in. Open it once and sign in"
+        elif result.get("stop_reason") == "refusal":
+            problem = "it declined that one"
+        else:
+            problem = "it had a problem"
+            print(f"[CLAUDE] {(text or answer.stderr or 'no answer')[:200]}")
+    except subprocess.TimeoutExpired:
+        problem = "it took too long"
+    except (OSError, ValueError) as e:
+        problem = "I couldn't start Claude Code"
+        print(f"[CLAUDE] {type(e).__name__}: {str(e)[:200]}")
     print(f"[CLAUDE] {problem}. Using Groq for this one.")
     if problem != before:                              # say it once, not at every question
         jarvis_events.emit("line", text=f"Claude didn't answer: {problem}. Groq is answering instead.")
@@ -119,22 +151,25 @@ def _ask_groq(content, max_tokens, model="openai/gpt-oss-120b"):
         return None
 
 
-def ask_ai(prompt, max_tokens=500, model=None):
+def ask_ai(prompt, max_tokens=500, model=None, hard=False):
     """Send exactly `prompt` and return the answer, or None. Unlike ask_ai_text it adds no JARVIS persona or past
-    conversation, and remembers nothing. `model` asks for that Groq model, whichever AI is chosen."""
+    conversation, and remembers nothing. `hard` is for Claude in auto mode; `model` always means that Groq model."""
     if model:
         return _ask_groq(prompt, max_tokens, model)
-    return (chosen == "claude" and _ask_claude(prompt, big=max_tokens >= 2000)) or _ask_groq(prompt, max_tokens)
+    big = max_tokens >= 2000
+    first = uses_claude(hard)
+    return (first and _ask_claude(prompt, big)) or _ask_groq(prompt, max_tokens) or (
+        not first and uses_claude(chosen == "auto") and _ask_claude(prompt, big)) or None       # auto: each steps in for the other
 
 
-def ask_picture(picture, prompt, size=1600):
+def ask_picture(picture, prompt, size=1600, hard=True):
     """Ask about one picture (a PIL image); the answer, or None"""
     picture = picture.convert("RGB")
     picture.thumbnail((size, size))
     data = io.BytesIO()
     picture.save(data, "JPEG", quality=88)
     data = base64.b64encode(data.getvalue()).decode()
-    if chosen == "claude" and (answer := _ask_claude([
+    if uses_claude(hard) and (answer := _ask_claude([
             {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": data}},
             {"type": "text", "text": prompt}])):
         return answer
@@ -156,7 +191,7 @@ def _vision_model():
     return None
 
 
-def ask_ai_text(prompt, max_tokens=None, use_context=True):
+def ask_ai_text(prompt, max_tokens=None, use_context=True, hard=False):
     """A conversational answer as JARVIS, knowing what was said before; None if no AI can be reached"""
     context = get_context_for_query(prompt) if use_context else ""
     detailed = _wants_detail(prompt)
@@ -169,7 +204,8 @@ def ask_ai_text(prompt, max_tokens=None, use_context=True):
     result = ask_ai(
         f"You are JARVIS, a practical assistant. {answer_style} Your answer is read aloud: plain sentences, no Markdown, "
         "tables or links. If the user asks for current information, be clear about what is known and do not invent "
-        "facts.\n\n" + (f"{context}\n\nUser query: {prompt}" if context else prompt), max_tokens or (900 if detailed else 400))
+        "facts.\n\n" + (f"{context}\n\nUser query: {prompt}" if context else prompt), max_tokens or (900 if detailed else 400),
+        hard=hard or is_hard(prompt))
     if result:
         add_to_memory(prompt, result)
     return result

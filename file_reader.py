@@ -94,7 +94,7 @@ def ask(question="Tell me what this is and the most important points."):
         from ai import ask_ai
         cut = len(current["text"]) > MAX_CHARS
         answer = ask_ai(f"{rules}{' Only the first part of the file is shown; mention that.' if cut else ''}\n\nFILE:\n"
-                          f"{current['text'][:MAX_CHARS]}", 1500)
+                          f"{current['text'][:MAX_CHARS]}", 1500, hard=True)
     if not answer:
         return "I couldn't reach the AI just now. Try again in a minute."
     from conversation_memory import add_to_memory

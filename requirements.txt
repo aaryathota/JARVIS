@@ -14,9 +14,8 @@ win10toast>=0.9; sys_platform == "win32"
 requests>=2.31.0
 flask>=3.0
 
-# AI / LLM (Groq: chat, intent routing, captions, Whisper transcription; Claude: optional, "use Claude")
+# AI / LLM (Groq: chat, intent routing, captions, Whisper transcription; Claude needs no package: it runs through Claude Code)
 groq>=1.0.0
-anthropic>=1.0
 
 # Research
 ddgs>=9.0

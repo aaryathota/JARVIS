@@ -487,45 +487,100 @@ def test_research_requests(monkeypatch, said, topic):
     assert skills._research(said, print) is (topic is not None) and asked == ([topic] if topic else [])
 
 
-class _Claude:
-    """Stands in for the anthropic package"""
-    def __init__(self, reply):
-        import types
-        kinds = {n: type(n, (Exception,), {}) for n in ("AuthenticationError", "RateLimitError", "APIStatusError", "APIConnectionError")}
-        self.asked, outer = [], self
-
-        def create(**request):
-            outer.asked.append(request)
-            if isinstance(reply, str) and reply in kinds:
-                raise kinds[reply]("your credit balance is too low")
-            return types.SimpleNamespace(stop_reason="refusal" if reply is None else "end_turn", content=[
-                types.SimpleNamespace(type="thinking", thinking=""), types.SimpleNamespace(type="text", text=reply or "")])
-        messages = types.SimpleNamespace(create=create)
-        self.module = types.SimpleNamespace(**kinds, Anthropic=lambda **_: types.SimpleNamespace(beta=types.SimpleNamespace(messages=messages)))
-
-
-@pytest.mark.parametrize("reply,answer,problem", [
-    ("Hi from Claude", "Hi from Claude", ""), (None, "from groq", "declined"), ("APIConnectionError", "from groq", "reach"),
-    ("AuthenticationError", "from groq", "key"), ("RateLimitError", "from groq", "limit")])
-def test_claude_answers_and_groq_steps_in(monkeypatch, reply, answer, problem):
-    import sys
+@pytest.fixture
+def claude(monkeypatch):
+    """Stands in for Claude Code: reply(...) sets what it prints; `asked` holds each call"""
+    import json
+    import types
     import ai
-    fake = _Claude(reply)
-    monkeypatch.setitem(sys.modules, "anthropic", fake.module)
+
+    class Fake:
+        asked, lines = [], []
+
+        def reply(self, text="Hi from Claude", limits=None, **more):
+            self.lines = [{"type": "rate_limit_event", "rate_limit_info": limits or {"status": "allowed"}}, {"type": "result", "result": text, "is_error": False, **more}]
+
+        def run(self, command, **how):
+            self.asked.append((command, how))
+            return types.SimpleNamespace(stdout="\n".join(map(json.dumps, self.lines)), stderr="")
+    fake = Fake()
+    fake.asked = []
+    fake.reply()
+    monkeypatch.setattr(ai.subprocess, "run", fake.run)
+    monkeypatch.setattr(ai, "_claude_program", lambda: "claude.exe")
     monkeypatch.setattr(ai, "_ask_groq", lambda *a, **k: "from groq")
-    monkeypatch.setattr(ai, "chosen", "claude")
-    monkeypatch.setattr(ai, "problem", "")
-    assert ai.ask_ai("hello") == answer and problem in ai.problem
-    assert fake.asked[0]["model"] == ai.CLAUDE_MODEL and "temperature" not in fake.asked[0]
-    assert ai.ask_ai("hello", model="openai/gpt-oss-20b") == "from groq" and len(fake.asked) == 1      # a named Groq model stays Groq
+    for name, value in (("chosen", "claude"), ("problem", ""), ("_resting", 0)):
+        monkeypatch.setattr(ai, name, value)
+    return fake
 
 
-def test_no_claude_without_a_key(monkeypatch):
+@pytest.mark.parametrize("reply,problem", [
+    ({"text": "", "stop_reason": "refusal"}, "declined"), ({"text": "Please run /login", "is_error": True}, "signed in"),
+    ({"text": "boom", "is_error": True, "api_error_status": 500}, "a problem")])
+def test_groq_steps_in_for_claude(claude, reply, problem):
     import ai
+    assert ai.ask_ai("hello") == "Hi from Claude" and ai.problem == ""
+    claude.reply(**reply)
+    assert ai.ask_ai("hello") == "from groq" and problem in ai.problem
+
+
+def test_a_used_up_plan_is_not_asked_again_until_it_resets(claude, monkeypatch):
+    import ai
+    claude.reply("You've hit your limit", {"status": "rejected", "resetsAt": time.time() + 3600}, is_error=True, api_error_status=429)
+    assert [ai.ask_ai("hello"), ai.ask_ai("again")] == ["from groq"] * 2 and len(claude.asked) == 1 and "used up until" in ai.problem
+    monkeypatch.setattr(ai, "_resting", time.time() - 1)
+    claude.reply()
+    assert ai.ask_ai("hello") == "Hi from Claude"
+
+
+def test_claude_can_only_answer_and_uses_the_plan(claude, monkeypatch):
+    """No tools, no settings or servers of yours, no API key: a text it reads can't make it do anything or cost money"""
+    import ai
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    monkeypatch.setenv("CLAUDECODE", "1")
+    ai.ask_ai("hello")
+    command, how = claude.asked[0]
+    assert command[command.index("--tools") + 1] == "" and command[command.index("--setting-sources") + 1] == ""
+    assert "--safe-mode" in command and "--strict-mcp-config" in command and "hello" not in command
+    assert not [k for k in how["env"] if k.upper().startswith(("ANTHROPIC", "CLAUDE"))]
+
+
+def test_auto_gives_claude_the_hard_ones(claude, monkeypatch):
+    import ai
+    monkeypatch.setattr(ai, "chosen", "auto")
+    monkeypatch.setattr(ai, "add_to_memory", lambda *a: None)
+    monkeypatch.setattr(ai, "get_context_for_query", lambda q: "we talked about python code")
+    assert ai.ask_ai_text("how tall is everest") == "from groq"
+    for hard in ("write python code to sort a list", "compare an iphone and a pixel", "explain fully how vaccines work"):
+        assert ai.ask_ai_text(hard) == "Hi from Claude"
+    assert ai.ask_ai_text("how should i split my week", hard=True) == "Hi from Claude"               # the router said so
+    assert ai.ask_ai("translate hello") == "from groq" and ai.ask_ai("x", hard=True, model="openai/gpt-oss-20b") == "from groq"
+    monkeypatch.setattr(ai, "_ask_groq", lambda *a, **k: None)
+    assert ai.ask_ai("hello") == "Hi from Claude"                                                   # Groq's free limit is used up
     monkeypatch.setattr(ai, "chosen", "groq")
-    monkeypatch.setattr(ai, "_claude_key", lambda: "")
-    said = []
-    assert skills.handle("use Claude", said.append) and "ANTHROPIC_API_KEY" in said[0] and ai.chosen == "groq"
+    assert ai.ask_ai("x", hard=True) is None
+
+
+@pytest.mark.parametrize("said,name", [("use Claude", "claude"), ("switch to groq", "groq"), ("use auto mode", "auto"), ("use both", "auto")])
+def test_switching_the_ai(claude, tmp_path, monkeypatch, said, name):
+    import ai
+    monkeypatch.setattr(settings, "FILE", str(tmp_path / "companion.json"))
+    assert skills.handle(said, lambda t: None) and ai.chosen == settings.load()["ai"] == name
+
+
+def test_written_code_is_saved_and_shown_not_run(tmp_path, monkeypatch):
+    import developer_tools as dev
+    import intent_router
+    opened = []
+    monkeypatch.setattr(dev, "CODE", str(tmp_path))
+    monkeypatch.setattr(dev.subprocess, "Popen", opened.append)
+    monkeypatch.setattr(dev, "ask_ai", lambda *a, **k: "It reverses text.\n```python\nprint('ab'[::-1])\n```")
+    assert dev.developer_tools.write_code("write a python function to reverse text") == "It reverses text. It's open in Notepad."
+    assert opened[0][0] == "notepad.exe" and opened[0][1].endswith(".py") and open(opened[0][1]).read() == "print('ab'[::-1])\n"
+    for said, intent in (("write a python program to add numbers", "developer"), ("write me a function that sorts names", "developer"),
+                         ("write an email to ravi", None), ("make a class timetable", None), ("create a youtube short", None),
+                         ("write me a script for a reel", None), ("make a qr code", "media"), ("write a python script", "developer")):
+        assert intent_router._certain(said) == intent, said
 
 
 def test_scout_only_looks_at_the_research_page(monkeypatch):

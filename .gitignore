@@ -58,3 +58,4 @@ venv/
 
 graphify-out/
 training/results/
+generated_projects/

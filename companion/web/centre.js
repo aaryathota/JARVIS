@@ -146,7 +146,7 @@ async function settings() {
   };
   const hidden = h('textarea', { rows: 3, 'aria-label': 'Private windows', onchange: () => put('private_windows')(hidden.value.split(',')) }, v.private_windows.join(', '));
   return page('Settings', '',
-    part('Thinking', h('div', { class: 'box' }, row('AI', 'Groq is free. Claude is paid for by your own API key in the .env file. You can also say “use Claude” or “use Groq”.', choose('ai', 'AI', [['groq', 'Groq'], ['claude', 'Claude']])))),
+    part('Thinking', h('div', { class: 'box' }, row('AI', 'Auto gives quick things to Groq (free) and coding and hard questions to Claude, which counts towards your own Claude plan. You can also say “use auto”, “use Claude” or “use Groq”.', choose('ai', 'AI', [['auto', 'Auto'], ['groq', 'Groq'], ['claude', 'Claude']])))),
     part('Listening and voice', h('div', { class: 'box' },
       row('When I listen', 'Asleep means the microphone is closed.', choose('listen', 'When JARVIS listens', [['always', 'Always'], ['push', 'When asked']])),
       row('Speak out loud', '', toggle('voice_on', 'Speak out loud')),

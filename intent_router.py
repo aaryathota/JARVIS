@@ -172,6 +172,7 @@ JSON fields:
   "target": the topic/place/destination the command is about, "" if none
   "confidence": number 0-1
   "open_browser": true or false
+  "hard": true or false
   "video_format": "short", "video" or ""   (only for youtube_shorts / clip_live / daily_clips)
 
 RULES for "open_browser" (be strict - opening a tab is disruptive):
@@ -181,6 +182,9 @@ RULES for "open_browser" (be strict - opening a tab is disruptive):
     big enough that reading sources helps (deep research, comparisons, buying decisions,
     complex projects, in-depth current events).
   - Commands that run a feature (email, reminder, music, clips, todo...) are false.
+
+"hard": true when a good answer needs careful thinking: coding, maths with several steps, comparing options, plans, analysis,
+  explaining something complicated. false for quick facts, definitions, small talk, opinions and everything that just runs a feature.
 
 "video_format" rules: "short" if the user says shorts / vertical; "video" if they say a proper / full /
 long / normal / horizontal video (NOT just "from this video"); "" if they don't say (they will be asked).
@@ -293,7 +297,10 @@ _CERTAIN = [(intent, re.compile(pattern)) for intent, pattern in (
     ("aiml", r"translate\b|how (?:do|would) (?:you|i|we) say .+ in \w+$|is (?:this|that|it) (?:\w+ )?(?:spam|a scam|scam)$"
              r"|(?:whats|what is|describe)(?: in| on)? (?:this|that|the|my) (?:picture|image|photo|screen)$"
              r"|(?:whats|what is) the (?:sentiment|tone) of\b"),
-    ("developer", r"(?:explain|debug|format|fix|check) (?:this|that|my|the) code\b|debug (?:this|that)$"),
+    ("developer", r"(?:write|create|make|generate) (?:me )?(?!.*\b(?:qr|discount|promo|email|story)\b)(?:"
+                  r"(?:an? |the |some )?(?:[\w+#]+ ){0,3}(?:code|function|algorithm)\b"
+                  r"|(?:an? |some )?(?:\w+ )?(?:python|java|javascript|c|cpp|html|css|sql|powershell|bash)\b)"
+                  r"|(?:explain|debug|format|fix|check) (?:this|that|my|the) code\b|debug (?:this|that)$"),
     ("media", r"(?:make|create|generate) (?:an? |the )?qr\b"),
     ("entertainment", r"(?:lets )?(?:play )?(?:twenty|20) questions$|(?:lets )?play (?:word (?:game|chain)|trivia)$"),
 )]
@@ -353,6 +360,7 @@ def route(command):
             "video_format": (normalize_format(data.get("video_format"))
                              if intent in {"youtube_shorts", "clip_live", "daily_clips"} else "") or "",
             "quick_reply": "",
+            "hard": data.get("hard") is True,
             "source": "ai",
         }
         with _cache_lock:
