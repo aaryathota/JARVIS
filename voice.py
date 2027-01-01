@@ -179,7 +179,7 @@ utils.before_speaking = _let_them_finish
 
 
 # ------------------------------------------------------------------------------------------ sound to text
-_HINT = "Jarvis, Sage, Scout, Clipper, Penny, Dash, Claude, Groq, Spotify, lofi, YouTube, Shorts, Instagram, JasonTheWeen, Gmail, Chrome, VS Code, agents, Mumbai."     # spellings
+_HINT = "Jarvis, Sage, Scout, Clipper, Penny, Dash, Vera, Claude, Groq, Spotify, lofi, YouTube, Shorts, Instagram, JasonTheWeen, Gmail, Chrome, VS Code, agents, Mumbai."     # spellings
 _IMAGINED = re.compile(r"(?:thanks|thank you) for watching.*|(?:please )?(?:like and )?subscribe.*|s+h+\W*|you\W*|\W*", re.I | re.S)
 
 

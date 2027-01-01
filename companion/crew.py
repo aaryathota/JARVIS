@@ -20,9 +20,10 @@ from tasks import AGENTS
 HERE = os.path.dirname(os.path.abspath(__file__))
 IDLE, BLINK, LEFT, RIGHT, WORK, WORK2, HAPPY, HAPPY2 = range(8)
 MINE = ("JARVIS", "thinks about it", "#ff8fc0")
-PICTURE = {"scout": "screen", "dj": "music", "tube": "play", "sage": "search", "clipper": "film", "penny": "mail", "dash": "bolt"}
+PICTURE = {"scout": "screen", "dj": "music", "tube": "play", "sage": "search", "clipper": "film", "penny": "mail", "dash": "bolt", "vera": "check"}
 TRY = {"scout": "What's on my screen?", "dj": "Play some lofi", "tube": "Search YouTube for drone videos", "sage": "Research electric cars in depth",
-       "clipper": "Run today's plan", "penny": "Remind me at 6 to call mum", "dash": "Open Spotify"}
+       "clipper": "Run today's plan", "penny": "Remind me at 6 to call mum", "dash": "Open Spotify",
+       "vera": "Are you sure?"}
 
 
 class Floating(QWidget):
@@ -45,7 +46,7 @@ class TaskFile(Floating):
 
     def __init__(self, task):
         super().__init__(QSize(40, 46))
-        self.task, self.at, self.tilt, self.grow, self.leaving = task, None, 0.0, 0.0, False
+        self.task, self.at, self.tilt, self.grow, self.leaving, self.percent = task, None, 0.0, 0.0, False, 0
         self.setWindowTitle("JARVIS task")
 
     def paintEvent(self, _):
@@ -86,6 +87,9 @@ class TaskFile(Floating):
         if self.task["stopping"]:
             return
         p.setBrush(colour.darker(150))
+        if self.percent:                                          # known progress: a bar that fills
+            p.drawRoundedRect(QRectF(-8, 10, max(3, 16 * self.percent / 100), 3), 1.5, 1.5)
+            return
         where = (time.monotonic() * .8 + self.task["id"] * .3) % 1
         start, end = max(-8, -14 + where * 22), min(8, -8 + where * 22)
         p.drawRoundedRect(QRectF(start, 10, max(0, end - start), 3), 1.5, 1.5)
@@ -170,7 +174,7 @@ class Crew(QObject):
     def __init__(self, robot, still):
         super().__init__()
         self.robot, self.still = robot, still
-        self.files, self.agents, self.tasks, self.steps = {}, {}, [], ""
+        self.files, self.agents, self.tasks, self.steps, self.percent = {}, {}, [], "", 0
         self.hidden = False
         self.card = Card()
         self.timer = QTimer(self, interval=40, timeout=self._tick)
@@ -253,7 +257,7 @@ class Crew(QObject):
                 file.clicked.connect(lambda _: self.talk.emit(""))
                 file.move(file.at.toPoint())
                 file.show()
-            self.files[number].task = task
+            self.files[number].task, self.files[number].percent = task, self.percent if task["agent"] == "clipper" else 0
         for number, file in self.files.items():
             file.leaving = number not in wanted
 
@@ -354,7 +358,7 @@ class Crew(QObject):
         for agent in self.agents.values():
             if agent.geometry().adjusted(8, 12, -8, 0).contains(mouse):
                 name, does, colour = AGENTS[agent.name]
-                mine = [t["note"] or t["text"] for t in self.tasks if t["agent"] == agent.name]
+                mine = [t["note"] or (self.steps if agent.name == "clipper" else "") or t["text"] for t in self.tasks if t["agent"] == agent.name]
                 self.card.show_for(agent, f"{name} {does}", "Now: " + mine[-1][:160] if mine else "Nothing to do right now.",
                                    f"Try “{TRY[agent.name]}”", colour)
                 return

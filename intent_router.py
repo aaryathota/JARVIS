@@ -141,26 +141,17 @@ def _groq_key():
 
 
 def _recent_context():
-    """Last couple of exchanges so 'yes do it' / 'play that' make sense."""
+    """The last exchanges, with what JARVIS did, so "yes do it" and "open that" make sense"""
     try:
-        from conversation_memory import get_memory
-        mem = get_memory()
-        hist = getattr(mem, "conversation_history", None) or getattr(mem, "history", None) or []
-        lines = []
-        for ex in list(hist)[-2:]:
-            if isinstance(ex, dict):
-                u = str(ex.get("user") or ex.get("user_input") or "")[:120]
-                a = str(ex.get("assistant") or ex.get("ai_response") or ex.get("response") or "")[:160]
-                if u:
-                    lines.append(f"User: {u}\nJARVIS: {a}")
-        return "\n".join(lines)
+        from conversation_memory import just_said
+        return just_said()
     except Exception:
         return ""
 
 
 def _build_prompt(command, context):
     catalog = "\n".join(f'- "{k}": {v}' for k, v in INTENTS.items())
-    recent = f"RECENT CONVERSATION:\n{context}\n" if context else ""
+    recent = context
     return f"""You are the intent router of JARVIS, a voice assistant. Work out what the user MEANS
 (not which words they used) and reply with ONLY one JSON object.
 
@@ -193,6 +184,9 @@ Other rules:
   - A message containing a YouTube link plus words like live / stream / streaming now -> "clip_live".
   - Words like "close", "stop", "bye" inside another request do NOT mean stop_system.
   - "thank you", "thanks", "good morning" etc. are "chat" with open_browser false.
+  - website_builder, project_starter and developer are ONLY for a clear order to build, make or start one now. Talking about a website,
+    asking about one, or opening one that exists is NOT that order: use "chat" or "open_website".
+  - "it", "that" and short follow-ups continue what was JUST SAID. A bare topic after a question or advice is "chat".
   - The microphone is always on. Use "ignore" only for talk clearly meant for someone else. Any question,
     request, or half-finished request that JARVIS could answer is NOT "ignore", in English or Hindi.
 
@@ -329,12 +323,13 @@ def route(command):
             return {"intent": "chat", "target": "", "confidence": 1.0, "open_browser": False,
                     "video_format": "", "quick_reply": quick, "source": "fast"}
 
+        context = _recent_context()
         with _cache_lock:
-            hit = _cache.get(norm)
+            hit = _cache.get((norm, context))
         if hit and time.time() - hit[0] < 120:
             return dict(hit[1], source="cache")
 
-        data = _call_groq(_build_prompt(command, _recent_context()))
+        data = _call_groq(_build_prompt(command, context))
         if not data:
             return None
 
@@ -366,7 +361,7 @@ def route(command):
         with _cache_lock:
             if len(_cache) >= _CACHE_MAX:
                 _cache.clear()
-            _cache[norm] = (time.time(), result)
+            _cache[norm, context] = (time.time(), result)
         return result
     except Exception as e:
         print(f"[ROUTER] unavailable: {type(e).__name__}: {str(e)[:80]}")

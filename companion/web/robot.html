@@ -29,7 +29,7 @@ function frame(now) {
 window.jarvis = {
   set: s => robot.set(s), gesture: g => robot.gesture(g), word: () => robot.word(),
   level: v => { robot.level = v; }, look: ([x, y]) => { robot.look = { x, y }; },
-  facing: v => { robot.facing = v; }, motion: v => { robot.motion = v; }, drift: v => { robot.drift = v; }, mic: () => {},
+  facing: v => { robot.facing = v; }, motion: v => { robot.motion = v; }, feeling: v => { robot.feeling = v; }, drift: v => { robot.drift = v; }, mic: () => {},
   zoom: z => { canvas.style.transform = z === 1 ? '' : `scale(${z})`; },
   fps: n => { const was = paused; paused = !n; gap = 1000 / (n || 1);
     if (was && n) { last = performance.now(); requestAnimationFrame(frame); } },

@@ -19,7 +19,7 @@ import time
 from groq import Groq
 from dotenv import load_dotenv
 import jarvis_events
-from conversation_memory import add_to_memory, get_context_for_query
+from conversation_memory import get_context_for_query
 
 _ENV = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
 load_dotenv(_ENV)
@@ -204,10 +204,9 @@ def ask_ai_text(prompt, max_tokens=None, use_context=True, hard=False):
     result = ask_ai(
         f"You are JARVIS, a practical assistant. {answer_style} Your answer is read aloud: plain sentences, no Markdown, "
         "tables or links. If the user asks for current information, be clear about what is known and do not invent "
-        "facts.\n\n" + (f"{context}\n\nUser query: {prompt}" if context else prompt), max_tokens or (900 if detailed else 400),
+        "facts. You can only talk here: never say you opened, made, sent, saved or did something, and never offer a menu of things you might do. What JARVIS "
+        "really did is in the conversation below.\n\n" + (f"{context}\n\nUser query: {prompt}" if context else prompt), max_tokens or (900 if detailed else 400),
         hard=hard or is_hard(prompt))
-    if result:
-        add_to_memory(prompt, result)
     return result
 
 

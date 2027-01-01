@@ -183,10 +183,8 @@ class Services:
         workflow_manager.save_workflows()
 
     def run_workflow(self, name):
-        """Each step goes through the same queue as a spoken command"""
-        from workflow_manager import workflow_manager
-        for command in workflow_manager.workflows[name]["commands"]:
-            self.send(command)
+        """One task, step by step"""
+        self.send(f"run {name.replace('_', ' ')} workflow")
 
     # ---------------------------------------------------------------- this PC
     def system(self):

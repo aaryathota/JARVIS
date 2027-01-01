@@ -41,12 +41,13 @@ class Companion(QObject):
         self.app, self.settings, self.mood = app, store.load(), Mood()
         self.stopping = False
         self.job, self.question, self.broken, self.ready = None, None, "", False
-        self.petting = self.next_idle = 0
+        self.petting = self.pets = self.next_idle = self.tag = self.shakes = 0
+        self.focusing, self._swing, self._last_x = False, 0, None
         self.hidden_for_full_screen = False
         self.home = None
         self._then, self._flying = None, False
         self.inbox = queue.SimpleQueue()
-        self._voices, self.team = None, []
+        self._voices, self.team, self.clipping = None, [], False
 
         self.brain = Brain(self.later)
         self.services = Services(self)
@@ -180,12 +181,12 @@ class Companion(QObject):
     def _on_say(self, data):
         if not data["asked"]:                         # a reminder, an alert, or a job finishing by itself
             self.mood.flash("notification", 6)
-            if not self.settings["quiet"]:
+            if not self.hushed:
                 if self.mood.asleep or self.hidden_for_full_screen:
                     self.tray.showMessage("JARVIS", data["text"][:240], self.tray.icon(), 9000)
                 else:
                     self.robot.js("gesture", "wave")
-        if data["asked"] or not self.settings["quiet"]:
+        if data["asked"] or not self.hushed:
             self.bubble_say(data["text"])
         self.push("say", data)
 
@@ -225,6 +226,12 @@ class Companion(QObject):
         self.push("learned", data)
         self.bubble_say("I'll remember: " + data["text"][0].lower() + data["text"][1:] if data["text"] else "")
 
+    def _on_focus(self, data):
+        self.focusing = data["on"]
+
+    def _on_feel(self, data):
+        self._feel(data["name"])
+
     def _on_ai(self, data):
         self.settings["ai"] = data["name"]
 
@@ -241,17 +248,25 @@ class Companion(QObject):
 
     def _on_own(self, data):
         name = data["name"]
-        if name in ("stop", "stop_all", "stop_agent"):
-            which = {"stop": "", "stop_all": "all"}.get(name) if name != "stop_agent" else next(a for a in tasks.AGENTS if a in data["text"].split())
+        if name in ("stop", "stop_all", "stop_agent", "stop_short"):
+            which = {"stop": "", "stop_all": "all", "stop_short": "clipper"}.get(name) if name != "stop_agent" else next(a for a in tasks.AGENTS if a in data["text"].split())
             stopped = self.brain.cancel(which)
             self.robot.js("gesture", "nod")
-            if stopped:
+            if name in ("stop_all", "stop_agent"):
+                self.crew.send_home() if which == "all" else self.crew.send_home([which])
+            if any(t.agent == "clipper" for t in stopped):
+                self.tell_user("I'm stopping the Short after this step. Say continue the plan to start it again.")
+            elif name == "stop_short":
+                self.tell_user("No Short is being made right now.")
+            elif stopped:
                 self.bubble_say("Stopped: " + ", ".join(t.text for t in stopped))
         elif name == "agents":
             self.call_agents()
         elif name == "agents_home":
+            self.brain.cancel("others")
             self.crew.send_home()
-            self.tell_user("Good work, everyone. Off you go.")
+            self.tell_user("They're on their way home." + (" I'm still making your Short. Say stop the short if you don't want it."
+                                                          if any(t.agent == "clipper" for t in tasks.running()) else ""))
         elif name == "status":
             self.tell_user(self._status())
         elif name == "come":
@@ -261,6 +276,16 @@ class Companion(QObject):
         elif name == "trick":
             word = next((w for w in ("jump", "spin", "stretch", "giggle", "nod") if w in data["text"]), "wave")
             self.robot.js("gesture", word)
+        elif name == "aloud":
+            self.change("quiet", False)
+            self.change("voice_on", True)
+            self.focusing = False
+            self.tell_user("I'm here, and my voice is on. What do you want to talk about?")
+        elif name == "feeling":
+            self.tell_user(line("feel_" + self.mood.feeling()))
+            self.robot.js("gesture", random.choice(moods.FEELINGS[self.mood.feeling()]))
+        elif name == "tag":
+            self._start_tag()
         elif name in ("quiet", "unquiet"):
             self.change("quiet", name == "quiet")
             self.bubble_say("I'll keep quiet." if name == "quiet" else "I can talk again. Thank you.")
@@ -279,7 +304,11 @@ class Companion(QObject):
             self.open_panel()
 
     def _status(self):
+        import job_status
         running = tasks.running()
+        if short := job_status.describe():
+            others = [t.text for t in running if t.agent != "clipper"]
+            return short + (f" I'm also on: {', '.join(others)}." if others else "")
         if not running:
             return "Nothing right now. What do you need?"
         who = [f"{tasks.AGENTS[t.agent][0] if t.agent else 'I'} {'has' if t.agent else 'have'} {t.text}" for t in running]
@@ -288,7 +317,8 @@ class Companion(QObject):
     def tell_user(self, text):
         """An answer about the robot himself: shown, and spoken"""
         self.bubble_say(text)
-        self.push("line", text)
+        self.push("say", {"text": text, "asked": True})
+        self.brain._log("jarvis", text)
         self._speak(text)
 
     def _on_quit(self, _):
@@ -390,7 +420,12 @@ class Companion(QObject):
     def _may_speak(self):
         if tasks.current() and not tasks.current().answered:       # you asked for this
             return not self.mood.asleep
-        return not self.mood.asleep and not self.settings["quiet"] and not self.hidden_for_full_screen
+        return not self.mood.asleep and not self.hushed and not self.hidden_for_full_screen
+
+    @property
+    def hushed(self):
+        """Do not disturb, or your focus time"""
+        return self.settings["quiet"] or self.focusing
 
     def _speak(self, text):
         if self.ready:
@@ -399,7 +434,7 @@ class Companion(QObject):
 
     def persona(self, kind, aloud=False):
         """One of his own lines: shown in the bubble, and spoken only when he greets you"""
-        if not self.settings["talkative"] or self.settings["quiet"]:
+        if not self.settings["talkative"] or self.hushed:
             return
         text = line(kind)
         self.bubble_say(text)
@@ -428,6 +463,9 @@ class Companion(QObject):
 
     def _hover(self, on):
         self.mood.hovering = on
+        if on and self.tag:
+            self._caught()
+            return
         if on:
             self.leave_controls.stop()
             if self._may_bubble() and not self.mood.asleep:
@@ -464,15 +502,26 @@ class Companion(QObject):
 
     def _petted(self):
         if time.monotonic() - self.petting > 6 and not self.mood.asleep:
+            self.pets = self.pets + 1 if time.monotonic() - self.petting < 40 else 1
             self.petting = time.monotonic()
-            self.robot.js("gesture", "giggle")
-            self.mood.flash("happy", 2)
-            self.persona("pet")
+            if self.pets >= 3:                            # he melts
+                self._feel("loved")
+                self.robot.js("gesture", "love")
+                self.persona("love")
+            else:
+                self.robot.js("gesture", random.choice(["giggle", "shy"]))
+                self.mood.flash("happy", 2)
+                self.persona("pet")
             self.show_mood()
 
     def _dragging(self, on):
         self.mood.dragging = on
+        if not on and self.shakes >= 5:
+            self._feel("dizzy")
+            self.robot.js("gesture", "dizzy")
+            QTimer.singleShot(500, lambda: self.persona("dizzy"))
         if on:
+            self.shakes, self._swing, self._last_x = 0, 0, None
             self._then, self._flying = None, False
             self.robot.put("drift", 0)
             self.bubble.show_controls(False)
@@ -521,10 +570,46 @@ class Companion(QObject):
     def _still(self):
         return self.settings["movement"] == "still" or _windows_animations_off()
 
+    # ------------------------------------------------------------ feelings and games
+    def _feel(self, name, seconds=240):
+        self.mood.feel(name, seconds)
+
+    def _start_tag(self):
+        if self._still():
+            self.tell_user("My movement is switched off, so I can't run. Turn it on in the settings and I'm in.")
+            return
+        self.tag, self.tag_ends = 3, time.monotonic() + 60
+        self._feel("playful", 120)
+        self.tell_user("Catch me with your mouse! Three times and you win.")
+        self._run_away()
+
+    def _run_away(self):
+        area = self.robot.screen().availableGeometry()
+        spots = [QPoint(random.randint(area.left(), area.right() - self.robot.width()), random.randint(area.top(), area.bottom() - self.robot.height())) for _ in range(8)]
+        mouse = QCursor.pos()
+        self._fly(max(spots, key=lambda p: math.hypot(p.x() - mouse.x(), p.y() - mouse.y())), "peek", speed=900)
+
+    def _caught(self):
+        self.tag -= 1
+        if self.tag:
+            self.robot.js("gesture", "giggle")
+            self.bubble_say(f"Caught me! {self.tag} to go.")
+            QTimer.singleShot(450, self._run_away)
+        else:
+            self._feel("sulky", 60)
+            self.robot.js("gesture", "dance")
+            self.tell_user("You got me! Good game.")
+            QTimer.singleShot(3200, lambda: self._fly(self.home))
+
     def _idle_life(self):
-        """Now and then, when nothing happens: a gesture, a trip across the screen, a look at what you're doing"""
+        """Now and then, when nothing happens: something that fits how he feels, a trip across the screen, a look at what you're doing"""
+        if self.tag and time.monotonic() > self.tag_ends:
+            self.tag = 0
+            self._feel("proud", 60)
+            self.robot.js("gesture", "proud")
+            self.bubble_say("Too slow! I win this one.")
         now, state = time.monotonic(), self.mood.state()
-        if (state not in ("idle", "sleepy") or self.robot._over or self._flying or self.bubble.controls or self._still()
+        if (state not in ("idle", "sleepy") or self.robot._over or self._flying or self.bubble.controls or self._still() or self.tag
                 or self.settings["energy"] < .1 or self.panel and self.panel.up or self.hidden_for_full_screen):
             self.next_idle = max(self.next_idle, now + random.uniform(6, 14))
             return
@@ -534,10 +619,13 @@ class Companion(QObject):
         if state == "sleepy":
             self.robot.js("gesture", "yawn")
             self._fly(self.home)
-        elif self.settings["movement"] == "playful" and random.random() < .6:
+        elif self.settings["movement"] == "playful" and not self.focusing and random.random() < .45:
             self.roam()
         else:
-            self.robot.js("gesture", random.choice(["stretch", "peek", "jump", "wave", "spin", "dance"]))
+            feeling = self.mood.feeling()
+            self.robot.js("gesture", random.choice(moods.FEELINGS[feeling]))
+            if random.random() < .22:
+                self.persona("feel_" + feeling)
 
     def roam(self):
         """One trip: along the bottom, on top of your window, to the side to see what you're doing, or back home"""
@@ -586,7 +674,7 @@ class Companion(QObject):
         self.robot.js("facing", .35 if self.robot.geometry().center().x() > self.robot.screen().availableGeometry().center().x() else -.35)
         if then and then[0]:
             self.robot.js("gesture", then[0])
-        if then and then[1] and self.settings["talkative"] and not self.settings["quiet"]:
+        if then and then[1] and self.settings["talkative"] and not self.hushed:
             self.bubble_say(then[1])
 
     # ------------------------------------------------------------ timers
@@ -597,8 +685,15 @@ class Companion(QObject):
             return
         head = self.robot.head()
         look = [round(max(-1, min(1, (cursor.x() - head.x()) / 620)), 2), round(max(-1, min(1, (cursor.y() - head.y()) / 420)), 2)]
+        if self.mood.dragging:                            # shaken: count the changes of direction
+            x, last = self.robot.x(), self._last_x
+            way = 0 if last is None or abs(x - last) < 12 else 1 if x > last else -1
+            if way:
+                self.shakes, self._swing = self.shakes + (way == -self._swing), way
+            self._last_x = x
         if not self.mood.asleep:
             self.robot.put("look", look)
+            self.robot.put("feeling", self.mood.feeling())
         if self.bubble.isVisible():
             if self.bubble.controls:
                 self.bubble.wave.tick()
@@ -625,16 +720,26 @@ class Companion(QObject):
         if not status:
             return
         job = status.snapshot()
-        short = {k: job[k] for k in ("running", "step", "total", "error")} | {"clips": [c["status"] for c in job["clips"]]}
+        short = {k: job[k] for k in ("running", "step", "total", "error", "percent")} | {"clips": [c["status"] for c in job["clips"]]}
         if short == self.job:
             return
         before, self.job = self.job, short
         self.mood.job = job["running"]
-        self.crew.steps = job["step"] if job["running"] else ""
+        self.crew.steps = f"{job['step']}, about {job['percent']}%" if job["running"] else ""
+        self.crew.percent = job["percent"] if job["running"] else 0
+        if job["running"] and not (before and before["running"]):
+            self.crew.call_out(["clipper"])                # Clipper stays next to him until the video is done
+            self.clipping = True
+        elif not job["running"] and self.clipping:
+            self.crew.send_home(["clipper"])
+            self.clipping = False
+        if job["running"] and before and job["step"] != before["step"] and not self.hushed:
+            self.bubble_say(f"Your Short: {job['step'][0].lower() + job['step'][1:]}, about {job['percent']}% done.")
         if before and before["running"] and not job["running"]:
             if job["result"]:
                 self.mood.flash("happy", 4)
-                self.robot.js("gesture", "jump")
+                self._feel("proud")
+                self.robot.js("gesture", "proud")
                 self.persona("done")
             elif job["error"]:
                 self.mood.flash("error", 5)

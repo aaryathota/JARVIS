@@ -92,7 +92,7 @@ async function studio() {
 
 const CAN = { Email: ['Check my email', 'Write an email'], 'Your screen': ["What's on my screen?", 'Explain this error on my screen', 'Take a screenshot'], 'Apps and windows': ['Open Spotify', 'Open downloads folder', 'Minimize all windows'],
   'Web and places': ['Directions to Gateway of India', 'Find restaurants near me', "What's the weather?"], 'Writing and building': ['Write an Instagram caption', 'Build a website', 'Start a new coding project'],
-  'Pictures and clipboard': ['What is in this picture?', 'Summarize my clipboard'], Money: ['Show my expenses'], 'Music and breaks': ['Play some lofi music', 'Tell me a joke'], Focus: ['Study mode', 'Work mode'], 'While you were away': ['What did I miss?'] };
+  'Pictures and clipboard': ['What is in this picture?', 'Summarize my clipboard'], Money: ['Show my expenses'], 'Music and breaks': ['Play some lofi music', 'Tell me a joke'], Focus: ['Study mode', 'Work mode', 'Focus for 25 minutes'], 'While you were away': ['What did I miss?'] };
 async function tools() {
   const flows = await call('workflows');
   const name = h('input', { type: 'text', placeholder: 'Name', 'aria-label': 'Workflow name' }), steps = h('textarea', { rows: 3, placeholder: 'One command per line', 'aria-label': 'Commands, one per line' });

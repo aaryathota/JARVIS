@@ -15,6 +15,17 @@ LINES = {
     "working": ["On it.", "Leave this one to me."],
     "done": ["Done! That was easy.", "All finished."],
     "unclear": ["I missed that. One more time?", "Say that again?"],
+    "love": ["Okay, you're officially my favourite.", "Best. Human. Ever.", "My circuits are melting."],
+    "dizzy": ["Whoa... which way is up?", "The room is spinning.", "Please don't shake the robot."],
+    "feel_playful": ["Want to play tag? Just say so.", "I've got so much energy today!", "Rock, paper, scissors? I've been practising."],
+    "feel_content": ["Nice and calm today.", "I'm good. Just humming along.", "Everything's running fine over here."],
+    "feel_proud": ["Did you see that? I did that.", "I'm pretty good at this."],
+    "feel_loved": ["I'm having the best day.", "You're nice to me. I like that."],
+    "feel_dizzy": ["Still a bit wobbly.", "Give me a second..."],
+    "feel_sulky": ["I want a rematch.", "I'm not sulking. You're sulking."],
+    "feel_bored": ["So... what are we doing?", "I counted all your icons. Twice.", "I'm a little bored. Got a job for me?"],
+    "feel_curious": ["I wonder what's in that window.", "Teach me something today.", "What are you working on?"],
+    "feel_drowsy": ["It's late. Don't stay up too long.", "Getting a bit sleepy over here."],
     "file": ["Ooh, a file. Let me read it."],
 }
 # what he says when he comes to look at what you're doing, by words in the window's title

@@ -1,6 +1,7 @@
 """
 YouTube Uploader - Handle video uploads to YouTube with authentication
 """
+import job_status
 from job_status import say
 import os
 from google_auth_oauthlib.flow import InstalledAppFlow
@@ -215,6 +216,7 @@ class YouTubeUploader:
                     retries = 0
                     if status:
                         progress = int(status.progress() * 100)
+                        job_status.stage("uploading", status.progress())
                         say(f"[YOUTUBE] Upload progress: {progress}%")
                 except HttpError as e:
                     status_code = getattr(e.resp, "status", 0)

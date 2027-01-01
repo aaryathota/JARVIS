@@ -24,6 +24,8 @@ from urllib.parse import urlsplit
 import requests
 
 import ai
+import checker
+import recent
 import tasks
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -186,6 +188,16 @@ def _write(topic, questions, found, seen, room=None):
     return re.sub(r"(?m)^[*\s]*##+\s*(.+?)[*\s]*$", r"\n## \1\n", report or "").strip()      # "**## In short**"
 
 
+def _checked(topic, report, found, seen):
+    """Vera compares it with the sources: every [n] must exist, and the facts must be in them"""
+    listing = "\n\n".join(f"[{i}] {s['title']}\n{s['text'][:1700]}" for i, s in enumerate(found, 1)) + (f"\n\nSeen on page [1]: {seen[:900]}" if seen else "")
+    better, mistakes = checker.check(f"Explain {topic}, using only the sources (they are cut short here, so a fact that is merely missing is not a mistake; "
+                                     "one that contradicts them is)", report, listing, "Keep the Markdown headings, their order and the [n] citations.", 2500)
+    if "## In short" not in better:                       # the correction lost its shape: keep the first version
+        better = report
+    return re.sub(r" ?\[(\d+)\]", lambda m: m[0] if 1 <= int(m[1]) <= len(found) else "", better), mistakes
+
+
 def _board(topic, report):
     """What goes into the picture"""
     made = _json(f"Turn this report about \"{topic}\" into one clear picture: JSON "
@@ -289,6 +301,7 @@ def research(topic, show_in=""):
     report = _write(topic, todo["questions"], found, seen)
     if not report:
         return "I found sources, but couldn't reach the AI to read them. Try again in a minute.", ""
+    report, mistakes = _checked(topic, report, found, seen)
     os.makedirs(REPORTS, exist_ok=True)
     slug = re.sub(r"\W+", "-", topic.lower()).strip("-")[:50]
     path = os.path.join(REPORTS, f"research_{datetime.now():%Y%m%d_%H%M}_{slug}.md")
@@ -308,4 +321,5 @@ def research(topic, show_in=""):
         show("notepad.exe", path)
         opened = " It's open in Notepad, with what to do next."
     short = re.search(r"##\s*In short\s*(.+?)(?=\n##|\Z)", report, re.S)
-    return (short[1].strip() if short else report[:300]) + opened, path
+    recent.opened("the report on " + topic, path)
+    return (short[1].strip() if short else report[:300]) + opened + ("" if mistakes is None else " Vera checked it against the sources."), path

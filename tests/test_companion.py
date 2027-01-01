@@ -548,7 +548,6 @@ def test_claude_can_only_answer_and_uses_the_plan(claude, monkeypatch):
 def test_auto_gives_claude_the_hard_ones(claude, monkeypatch):
     import ai
     monkeypatch.setattr(ai, "chosen", "auto")
-    monkeypatch.setattr(ai, "add_to_memory", lambda *a: None)
     monkeypatch.setattr(ai, "get_context_for_query", lambda q: "we talked about python code")
     assert ai.ask_ai_text("how tall is everest") == "from groq"
     for hard in ("write python code to sort a list", "compare an iphone and a pixel", "explain fully how vaccines work"):

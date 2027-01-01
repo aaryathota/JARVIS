@@ -7,7 +7,7 @@ import os
 
 class WebsiteBuilderPro:
     def __init__(self):
-        self.projects_dir = 'generated_projects'
+        self.projects_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'generated_projects')
         if not os.path.exists(self.projects_dir):
             os.makedirs(self.projects_dir)
         self.color_schemes = {

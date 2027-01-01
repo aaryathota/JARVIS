@@ -13,7 +13,7 @@ const SKINS = {
   jarvis: { top: '#ff8fc0', middle: '#fff3f5', bottom: '#74ebb2', light: '#3dffa8', eye: '#6dffc0', core: '#e9fff5', heart: '#ff4f9a' },
   scout: agent('#6fb4ff', '#8fd0ff', 'lens'), dj: agent('#b17dff', '#d9b8ff', 'headphones'), tube: agent('#ff6464', '#ffa6a0', 'play'),
   sage: agent('#45cfa8', '#8dfadb', 'cap'), clipper: agent('#ff9d3f', '#ffd199', 'clapper'), penny: agent('#f7c52e', '#ffe98a', 'letter'),
-  dash: agent('#74cf4b', '#c2ff9b', 'bolt'),
+  dash: agent('#74cf4b', '#c2ff9b', 'bolt'), vera: agent('#aab4cc', '#dfe8ff', 'check'),
 };
 const { sin, cos, abs, PI, max, min, pow, sign, sqrt, exp } = Math;
 const clamp = (v, a = 0, b = 1) => max(a, min(b, v));
@@ -29,17 +29,32 @@ const REST = {
   turn: 0, eyeW: 40, eyeTop: 52, eyeBot: 52, eyeRound: 9, eyeTilt: 0, eyeX: 0, eyeY: 0, eyeGap: 108, wink: 0,
   mouthW: 20, mouthH: 0, mouthCurve: 8, mouth: 0,
   glow: 1, amber: 0, ears: 0, gaze: 1, bob: 1, ring: 1, cards: 0, orbit: 0, dots: 0, sparks: 0, zzz: 0, sit: 0,
+  love: 0, dizzy: 0, blush: 0, hearts: 0, notes: 0, balls: 0,
 };
 const SOFT = { eyeTop: 260, eyeBot: 260, eyeW: 260, eyeX: 220, eyeY: 220, mouthH: 500, mouthW: 300, mouth: 220, ears: 300 };
 
 const HAPPY_EYES = { eyeW: 50, eyeTop: 46, eyeBot: -24, eyeRound: 10 };
 const CLOSED_EYES = { eyeW: 46, eyeTop: -12, eyeBot: 22, eyeRound: 7 };
 
+// how he looks while nothing happens, by feeling (mood.py decides which)
+const FEELINGS = {
+  playful: (t) => ({ eyeTop: 56, eyeBot: 44, eyeW: 44, mouth: 1, mouthW: 18, mouthH: 5, mouthCurve: 12, headRoll: .1 * sin(t * 1.3), y: .03 * abs(sin(t * 2.2)) }),
+  content: () => ({ eyeBot: 40, mouth: .8, mouthW: 15, mouthCurve: 9 }),
+  proud: () => ({ ...HAPPY_EYES, headPitch: -.12, mouth: 1, mouthW: 20, mouthCurve: 13, lOut: .95, lFwd: -.1, lBend: 1.7, rOut: .95, rFwd: -.1, rBend: 1.7 }),
+  loved: (t) => ({ ...HAPPY_EYES, blush: 1, mouth: 1, mouthW: 16, mouthCurve: 13, headRoll: .12 * sin(t * .9), hearts: .8 }),
+  dizzy: (t) => ({ dizzy: 1, headRoll: .18 * sin(t * 2.2), lean: .07 * sin(t * 1.9), mouth: 1, mouthW: 14, mouthCurve: -4 }),
+  sulky: () => ({ eyeTop: 16, eyeBot: 42, eyeTilt: .2, headYaw: .3, headPitch: .1, mouth: 1, mouthW: 15, mouthCurve: -9, lFwd: .95, lBend: 1.9, lOut: .1, rFwd: .95, rBend: 1.9, rOut: .1, gaze: .35 }),
+  bored: (t) => ({ eyeTop: 18, eyeBot: 42, headRoll: .17, headPitch: .08, eyeX: 16 * sin(t * .5), mouth: .9, mouthW: 15, mouthCurve: 0, gaze: .5 }),
+  curious: (t) => ({ eyeTop: 62, eyeBot: 58, eyeW: 44, headRoll: .17 * sin(t * .37), mouth: .8, mouthW: 9, mouthH: 5, mouthCurve: 0 }),
+  drowsy: (t) => ({ eyeTop: 22 + 8 * sin(t * .7), eyeBot: 38, headPitch: .1 + .04 * sin(t * .7), glow: .85, mouth: .7, mouthW: 10, mouthCurve: 2 }),
+};
+
 // ------------------------------------------------------------------ states: where the channels should be at time t
 const STATES = {
-  idle: (t) => ({
+  idle: (t, r) => ({
     headYaw: .16 * sin(t * .43) * smooth(sin(t * .21) * 2), headRoll: .03 * sin(t * .6),
     lFwd: .1 + .05 * sin(t * 1.1), rFwd: .1 + .05 * sin(t * 1.1 + .6), mouth: .0,
+    ...FEELINGS[r.feeling]?.(t),
   }),
   curious: (t) => ({
     headRoll: .24, headPitch: -.06, headUp: .04, eyeTop: 64, eyeBot: 62, eyeW: 46, pitch: .08,
@@ -117,6 +132,18 @@ const GESTURES = {
   read: [5, (p, t) => { const k = pulse(p, 0, .1, .9, 1); return { add: { pitch: .07 * k, headPitch: .04 * k, headYaw: .16 * sin(t * 1.5) * k, eyeX: 20 * sin(t * 2.6) * k, eyeTop: -12 * k, rFwd: .95 * k, rBend: 1.55 * k } }; }],
   dance: [3, (p, t) => { const k = pulse(p, 0, .1, .88, 1); return { add: { lean: .16 * sin(t * 9) * k, yaw: .4 * sin(t * 4.5) * k, y: .1 * abs(sin(t * 9)) * k, lOut: 1.0 * k, rOut: 1.0 * k, lUp: k * (.8 + .6 * sin(t * 9)), rUp: k * (.8 - .6 * sin(t * 9)), headRoll: .14 * sin(t * 9) * k }, face: [HAPPY_EYES, k] }; }],
   giggle: [1.2, (p, t) => { const k = pulse(p, 0, .12, .7, 1); return { add: { y: .035 * abs(sin(t * 16)) * k, rFwd: 1.0 * k, rBend: 1.6 * k, mouth: k, mouthCurve: 6 * k, mouthH: 7 * k }, face: [HAPPY_EYES, k] }; }],
+  wink: [1.3, (p) => { const k = pulse(p, .05, .25, .7, .95); return { add: { wink: .95 * k, headRoll: .16 * k, mouth: k, mouthCurve: 8 * k, rOut: .8 * k, rBend: .5 * k, rUp: 1.1 * k } }; }],
+  flip: [1.4, (p) => { const q = clamp((p - .16) / .62); return { add: { pitch: -PI * 2 / .6 * smooth(q), y: .34 * sin(q * PI), squash: -.1 * pulse(p, 0, .1, .14, .24) }, face: [HAPPY_EYES, pulse(p, .1, .25, .85, 1)], hard: ['pitch'] }; }],
+  hum: [4, (p, t) => { const k = pulse(p, 0, .1, .9, 1); return { add: { headRoll: .15 * sin(t * 3.4) * k, lean: .05 * sin(t * 3.4) * k, notes: k, mouth: k, mouthW: -7 * k, mouthH: 5 * k, mouthCurve: -8 * k }, face: [CLOSED_EYES, k] }; }],
+  sneeze: [1.7, (p) => { const up = pulse(p, 0, .4, .46, .54), out = pulse(p, .48, .55, .62, .85); return { add: { headPitch: -.3 * up + .42 * out, mouth: up + out, mouthH: 12 * up + 18 * out, squash: .05 * up - .1 * out, y: -.05 * out, sparks: out, rFwd: 1.0 * out, rBend: 1.7 * out }, face: [CLOSED_EYES, max(up, out)] }; }],
+  sigh: [2.4, (p) => { const k = pulse(p, .05, .35, .7, 1); return { add: { squash: -.07 * k, headPitch: .22 * k, y: -.06 * k, mouth: k, mouthH: 5 * k, mouthCurve: -12 * k, lOut: -.2 * k, rOut: -.2 * k }, face: [CLOSED_EYES, k] }; }],
+  peekaboo: [2.6, (p) => { const k = pulse(p, 0, .14, .5, .6), o = pulse(p, .52, .62, .85, 1); return { add: { yaw: 2.8 * k, lOut: 1.1 * o, rOut: 1.1 * o, lUp: .7 * o, rUp: .7 * o, headPitch: .1 * k, y: .12 * o, mouth: o, mouthW: 8 * o, mouthH: 14 * o }, face: k > .01 ? [CLOSED_EYES, k] : [HAPPY_EYES, o] }; }],
+  shy: [2.4, (p, t) => { const k = pulse(p, 0, .2, .75, 1); return { add: { headYaw: -.3 * k, headPitch: .16 * k, headRoll: .14 * k, blush: k, lFwd: .95 * k, lBend: 1.4 * k, rFwd: .95 * k, rBend: 1.4 * k, lOut: -.25 * k, rOut: -.25 * k, lean: .03 * sin(t * 6) * k, mouth: k, mouthW: -5 * k }, face: [HAPPY_EYES, k] }; }],
+  love: [3.2, (p, t) => { const k = pulse(p, 0, .12, .85, 1); return { add: { love: k, hearts: k, blush: k, headRoll: .13 * sin(t * 4) * k, y: .05 * abs(sin(t * 4)) * k, lFwd: 1.0 * k, lBend: 1.5 * k, rFwd: 1.0 * k, rBend: 1.5 * k, mouth: k, mouthH: 7 * k, mouthCurve: 6 * k } }; }],
+  dizzy: [3.4, (p, t) => { const k = pulse(p, 0, .06, .8, 1); return { add: { dizzy: k, lean: .17 * sin(t * 4.6) * k, headRoll: .24 * sin(t * 4.6 + 1) * k, x: .07 * sin(t * 2.3) * k, lOut: .8 * k, rOut: .8 * k, mouth: k, mouthH: 6 * k, mouthCurve: -9 * k } }; }],
+  proud: [2.2, (p) => { const k = pulse(p, 0, .18, .82, 1); return { add: { headPitch: -.16 * k, squash: .05 * k, lOut: .6 * k, lBend: 1.4 * k, rOut: .6 * k, rBend: 1.4 * k, sparks: k, mouth: k, mouthCurve: 7 * k }, face: [HAPPY_EYES, k] }; }],
+  sulk: [3, (p) => { const k = pulse(p, 0, .14, .85, 1); return { add: { yaw: .5 * k, headYaw: .3 * k, headPitch: .1 * k, eyeTop: -34 * k, eyeTilt: .2 * k, lFwd: .85 * k, lBend: 1.5 * k, rFwd: .85 * k, rBend: 1.5 * k, lOut: -.3 * k, rOut: -.3 * k, mouth: k, mouthCurve: -16 * k } }; }],
+  juggle: [4, (p, t) => { const k = pulse(p, 0, .1, .9, 1); return { add: { balls: k, headPitch: -.1 * k, eyeX: 16 * sin(t * 5) * k, eyeY: -10 * k, lFwd: (1.0 + .25 * sin(t * 10)) * k, rFwd: (1.0 - .25 * sin(t * 10)) * k, lBend: .6 * k, rBend: .6 * k, mouth: k, mouthCurve: 4 * k } }; }],
 };
 
 // ------------------------------------------------------------------ geometry helpers
@@ -183,7 +210,7 @@ export class Robot {
     this.now = { ...REST }; this.vel = {}; for (const k in REST) this.vel[k] = 0;
     this.state = 'idle'; this.t = 0; this.since = 0; this.gestures = [];
     this.level = 0; this.talk = 0; this.talkTarget = 0; this.look = { x: 0, y: 0 }; this.lookNow = { x: 0, y: 0 };
-    this.nextBlink = 1.5; this.blink = 0; this.motion = 1; this.facing = 0; this.faceKey = '';
+    this.nextBlink = 1.5; this.blink = 0; this.motion = 1; this.facing = 0; this.faceKey = ''; this.feeling = '';
     this.build();
   }
 
@@ -281,7 +308,8 @@ export class Robot {
 
     // holograms and effects
     const holo = (o = .5) => new THREE.MeshBasicMaterial({ color: this.glow.clone(), transparent: true, opacity: o, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
-    this.fx = { cards: group(J.root, 0, -.5, .2), orbit: group(J.root, 0, -.62, .1), dots: group(J.root, 0, 1.05, 0), sparks: group(J.skull, .95, .82, .1), zzz: group(J.root, .55, .75, .3) };
+    this.fx = { cards: group(J.root, 0, -.5, .2), orbit: group(J.root, 0, -.62, .1), dots: group(J.root, 0, 1.05, 0), sparks: group(J.skull, .95, .82, .1), zzz: group(J.root, .55, .75, .3),
+      hearts: group(J.root, 0, -.1, 1), notes: group(J.root, 0, -.1, 1), balls: group(J.root, 0, -.3, .95) };
     const cardTex = glowTexture((g, n) => { g.strokeStyle = 'rgba(200,255,230,.95)'; g.fillStyle = 'rgba(255,130,190,.32)'; g.lineWidth = 6; g.beginPath(); g.roundRect(8, 22, n - 16, n - 44, 14); g.fill(); g.stroke();
       g.fillStyle = 'rgba(240,255,248,.95)'; [[.16, .3, .42], [.16, .46, .66], [.16, .62, .54]].forEach(([x, y, w]) => { g.beginPath(); g.roundRect(x * n, y * n, w * n, 8, 4); g.fill(); }); });
     for (let i = 0; i < 4; i++) mesh(new THREE.PlaneGeometry(.52, .52), new THREE.MeshBasicMaterial({ map: cardTex, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }), this.fx.cards);
@@ -290,6 +318,10 @@ export class Robot {
     [[.0, .12, .28], [.15, .03, -.5], [.22, -.13, -1.15]].forEach(([x, y, q]) => mesh(new THREE.CapsuleGeometry(.024, .15, 6, 12), this.light, this.fx.sparks, x, y, 0).rotation.z = q);
     const zTex = glowTexture((g, n) => { g.font = `800 ${n * .8}px "Segoe UI", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#ffe3f0'; g.shadowColor = '#d0508f'; g.shadowBlur = 12; g.fillText('z', n / 2, n / 2); });
     for (let i = 0; i < 3; i++) { const z = new THREE.Sprite(new THREE.SpriteMaterial({ map: zTex, transparent: true, depthWrite: false, toneMapped: false })); this.fx.zzz.add(z); }
+    const sign2 = (text, colour) => glowTexture((g, n) => { g.font = `700 ${n * .72}px "Segoe UI Symbol", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = colour; g.fillText(text, n / 2, n / 2); });
+    for (const [where, tex] of [[this.fx.hearts, sign2('\u2665', '#ff5c9e')], [this.fx.notes, sign2('\u266a', '#8dfadb')]])
+      for (let i = 0; i < 4; i++) where.add(new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false })));
+    ['#ff8fc0', '#74ebb2', '#ffd24d'].forEach((colour) => mesh(new THREE.SphereGeometry(.1, 20, 14), M({ color: colour, roughness: .3, clearcoat: .8 }), this.fx.balls));
   }
 
   prop(mesh, group, M, chest, joint) {       // what tells the agents apart
@@ -303,6 +335,8 @@ export class Robot {
       mesh(new THREE.CylinderGeometry(.018, .018, .42, 8), mat('#ffd24d'), g, .6, -.06, .6); mesh(new THREE.SphereGeometry(.06, 16, 12), mat('#ffd24d'), g, .6, -.28, .6); mesh(new THREE.SphereGeometry(.05, 16, 12), mat('#ffd24d'), g, 0, .18, 0); }
     if (kind === 'clapper') { const g = hand(); g.rotation.set(.9, 0, -.15); g.position.set(-.08, -.5, .25); mesh(new THREE.BoxGeometry(.72, .46, .05), mat('#2a2018'), g, 0, .18, 0);
       const bar = group(g, -.34, .44, 0); bar.rotation.z = .3; for (let i = 0; i < 6; i++) mesh(new THREE.BoxGeometry(.12, .12, .06), mat(i % 2 ? '#2a2018' : '#fff6e8'), bar, .06 + i * .12, .04, 0); }
+    if (kind === 'check') { const g = hand(); g.rotation.set(1, 0, .1); g.position.set(-.08, -.48, .25); mesh(new THREE.BoxGeometry(.6, .74, .05), mat('#39425c'), g, 0, .24, 0); mesh(new THREE.BoxGeometry(.5, .6, .02), mat('#fbfcff'), g, 0, .21, .03);
+      mesh(new THREE.BoxGeometry(.24, .09, .07), mat('#c9d2e6'), g, 0, .6, .02); mesh(tube([V(-.15, .22, .06), V(-.05, .1, .06), V(.16, .36, .06)], .036, false, 24), mat('#1fb573'), g); }
     if (kind === 'letter') { const g = hand(); g.rotation.set(1, 0, .12); g.position.set(-.06, -.46, .25); mesh(new THREE.BoxGeometry(.66, .44, .05), mat('#fffaf0'), g, 0, .16, 0);
       mesh(tube([V(-.32, .36, .03), V(0, .13, .035), V(.32, .36, .03)], .018, false, 30), mat('#b9860b'), g); mesh(new THREE.SphereGeometry(.06, 18, 14), mat('#e8455f'), g, 0, .14, .03).scale.z = .5; }
     if (kind === 'bolt') { const t = new THREE.Shape(); [[.02, .42], [-.17, .02], [-.02, .05], [-.06, -.26], [.17, .16], [.02, .13], [.12, .42]].forEach(([x, y], i) => (i ? t.lineTo(x, y) : t.moveTo(x, y))); t.closePath();
@@ -373,7 +407,7 @@ export class Robot {
 
   drawFace() {
     const n = this.now, blink = this.blink > 0 && this.state !== 'sleeping' ? 1 - sin((this.blink / .2) * PI) : 1;
-    const key = [n.eyeW, n.eyeTop * blink, n.eyeBot * blink, n.eyeTilt * 60, n.eyeX, n.eyeY, n.mouthW * n.mouth, n.mouthH, n.mouthCurve, n.mouth * 9, n.glow * 12, n.amber * 9, n.wink * 20].map((v) => v.toFixed(0)).join();
+    const key = [n.eyeW, n.eyeTop * blink, n.eyeBot * blink, n.eyeTilt * 60, n.eyeX, n.eyeY, n.mouthW * n.mouth, n.mouthH, n.mouthCurve, n.mouth * 9, n.glow * 12, n.amber * 9, n.wink * 20, n.love * 20, n.blush * 20, n.dizzy > .02 ? 30 * n.dizzy + 20 * this.t : 0].map((v) => v.toFixed(0)).join();
     if (key === this.faceKey) return; this.faceKey = key;
     const c = this.faceCanvas, g = c.getContext('2d'), W = c.width, H = c.height;
     g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.shadowBlur = 0; g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
@@ -388,11 +422,14 @@ export class Robot {
     for (const s of [-1, 1]) {
       const k = blink * (s > 0 ? 1 - clamp(n.wink) : 1), w = max(8, n.eyeW - n.eyeRound), top = n.eyeTop * k, bot = n.eyeBot * k;
       g.save(); g.translate(W / 2 + s * n.eyeGap + n.eyeX, H * .47 + n.eyeY); g.rotate(s * n.eyeTilt);
+      if (n.dizzy > .5) { g.rotate(s * this.t * 5); paint(() => { g.beginPath(); for (let i = 0; i <= 60; i++) { const q = i / 60 * 5 * PI; g.lineTo(cos(q) * i * .8, sin(q) * i * .8); } g.lineWidth = 8; g.stroke(); }); g.restore(); continue; }
+      if (n.love > .5) { const k2 = 1 + .09 * sin(this.t * 9); g.scale(k2 * 1.5, k2 * 1.5); g.shadowColor = g.fillStyle = '#ff5c9e'; g.shadowBlur = 26; g.beginPath(); g.moveTo(0, 30); g.bezierCurveTo(-44, 0, -36, -34, -16, -34); g.bezierCurveTo(-5, -34, 0, -25, 0, -18); g.bezierCurveTo(0, -25, 5, -34, 16, -34); g.bezierCurveTo(36, -34, 44, 0, 0, 30); g.fill(); g.restore(); continue; }
       paint(() => shape(w, top, bot, n.eyeRound));
       // lighter centre, so the eye looks lit from inside
       if (top + bot > 46) { const q = g.createRadialGradient(-w * .15, -top * .3, 2, 0, 0, max(w, top) * 1.1); q.addColorStop(0, hot); q.addColorStop(1, css); g.fillStyle = g.strokeStyle = q; shape(w * .82, top * .84, bot * .84, n.eyeRound * .6); }
       g.restore();
     }
+    if (n.blush > .03) for (const s of [-1, 1]) { g.save(); g.globalAlpha = .6 * clamp(n.blush); g.fillStyle = g.shadowColor = '#ff6fa8'; g.shadowBlur = 20; g.beginPath(); g.ellipse(W / 2 + s * 168 + n.eyeX * .6, H * .72, 24, 13, 0, 0, 2 * PI); g.fill(); g.restore(); }
     if (n.mouth > .03) {
       g.save(); g.globalAlpha *= clamp(n.mouth); g.translate(W / 2 + n.eyeX * .6, H * .77 + n.eyeY * .6);
       const open = max(0, n.mouthH) * 1.35, cv = n.mouthCurve * 1.35, w = max(5, n.mouthW * 1.4);
@@ -410,8 +447,10 @@ export class Robot {
     if (k = show(f.dots, n.dots)) f.dots.children.forEach((m, i) => { m.position.y = .09 * max(0, sin(t * 4.2 - i * .75)); m.scale.setScalar(k * (.75 + .35 * max(0, sin(t * 4.2 - i * .75)))); });
     if (k = show(f.sparks, n.sparks)) f.sparks.scale.setScalar(k * (1 + .12 * sin(t * 8)));
     if (k = show(f.zzz, n.zzz)) f.zzz.children.forEach((m, i) => { const p = (t * .28 + i / 3) % 1; m.position.set(.25 + p * .42 + .07 * sin(t * 1.4 + i), p * .95, 0); m.scale.setScalar((.2 + .24 * p) * k); m.material.opacity = k * sin(p * PI); });
+    for (const [name, wide] of [['hearts', 1.05], ['notes', 1.1]]) if (k = show(f[name], n[name])) f[name].children.forEach((m, i) => { const p = (t * .36 + i / 4) % 1; m.position.set((i % 2 ? 1 : -1) * (wide + .05 * i) + .07 * sin(t * 2.4 + i * 2), p * 1.3, 0); m.scale.setScalar((.3 + .07 * sin(i * 3)) * k); m.material.opacity = k * sin(p * PI); });
+    if (k = show(f.balls, n.balls)) f.balls.children.forEach((m, i) => { const q = t * 4 + i * 2 * PI / 3; m.position.set(.46 * cos(q), .25 + .5 * max(0, sin(q)), 0); m.scale.setScalar(k); });
   }
 
   render() { this.renderer.render(this.scene, this.camera); }
 }
-export { STATES, GESTURES, SKINS };
+export { STATES, GESTURES, SKINS, FEELINGS };

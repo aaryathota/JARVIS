@@ -15,7 +15,7 @@ from datetime import datetime
 from urllib.parse import quote
 
 from voice import listen, stop_listening
-from ai import ask_ai_text, decide_action, is_casual_query, handle_casual_query
+from ai import ask_ai_text, decide_action, is_hard, is_casual_query, handle_casual_query
 try:
     import intent_router  # AI intent understanding (falls back to keywords if unavailable)
     ROUTER_AVAILABLE = True
@@ -23,7 +23,9 @@ except Exception as _router_error:
     print(f"[WARNING] AI intent router not available: {_router_error}")
     ROUTER_AVAILABLE = False
 from actions import *
+import checker
 import long_memory
+import recent
 from utils import speak
 import desktop_control
 import navigation
@@ -31,7 +33,7 @@ import quick_commands
 import skills
 import jarvis_events
 import instance
-from control import clear_cancel, request_cancel, shutdown_event
+from control import clear_cancel, is_cancelled, request_cancel, shutdown_event
 import job_status
 import tasks
 from smart_messages import (
@@ -117,7 +119,7 @@ except Exception as e:
 # NEW FEATURES - System Stats, Workflows, Alerts, Events, Dashboard
 try:
     from system_stats import system_stats
-    from workflow_manager import workflow_manager, setup_default_workflows
+    from workflow_manager import workflow_manager
     from event_tracker import event_tracker, log_system_event, log_alert_event
     from alerts_manager import alerts_manager, start_alert_monitor
     from dashboard_server import start_dashboard
@@ -162,27 +164,6 @@ def speak_and_ui(response_text):
                 open_notepad_for_dictation(response_text, "JARVIS Response")
                 print("[NOTEPAD] Message saved to notepad for reading")
 
-def get_relevant_articles(query):
-    """Fetch relevant articles and websites for any query"""
-    if not _route.now.get("open_browser"):
-        return False  # a spoken answer is enough - don't open tabs for everyday questions
-    try:
-        
-        # Build search URLs
-        google_search = f"https://www.google.com/search?q={query.replace(' ', '+')}"
-        
-        print(f"[WEB] Opening search results for: {query}")
-        
-        # Open search results in new tabs
-        webbrowser.open(google_search, new=1)
-        time.sleep(0.5)
-        webbrowser.open(f"https://www.reddit.com/search/?q={query.replace(' ', '+')}", new=1)
-        
-        return True
-    except Exception as e:
-        print(f"[WEB ERROR] {e}")
-        return False
-
 # Import modes system
 try:
     from modes import activate_mode, is_mode_command
@@ -204,7 +185,7 @@ except Exception as e:
 
 # Import smart web enhancements with fallback
 try:
-    from smart_web import smart_browser_open, fetch_news_with_videos, get_smart_suggestions
+    from smart_web import smart_browser_open, get_smart_suggestions
     SMART_WEB_AVAILABLE = True
 except Exception as e:
     print(f"[WARNING] Smart web module not available: {e}")
@@ -260,8 +241,54 @@ def process_audio(cmd):
     """Process and execute command immediately - no wake word needed"""
     if not cmd or not cmd.strip():
         return
-    
-    execute(cmd)
+
+    # "do that again": your last command, unless it would send or upload something twice
+    if re.fullmatch(r"(?:(?:hey )?jarvis[, ]+)?(?:please )?(?:(?:do|try|say|run) (?:that|it)|try|repeat(?: that| it)?)(?: (?:once more|one more time|again))?[.!]?", cmd.strip(), re.I) and recent.last_command[0]:
+        before, was_for = recent.last_command
+        if was_for in ("daily_clips", "youtube_shorts", "clip_live", "instagram_reels", "send_email", "communication"):
+            speak("I won't repeat that by myself, because it would go out twice. Say it again in full if you want it.")
+            return
+        cmd = before
+    recent.begin()
+    try:
+        execute(cmd)
+    finally:
+        task = tasks.current()
+        recent.end(cmd, task.intent if task else _route.now.get("intent", ""))
+
+
+def run_workflow(name):
+    """Say and do each step, as if you had said it"""
+    from companion.brain import own_command
+    workflow = workflow_manager.workflows[name]
+    speak(f"Starting {name.replace('_', ' ')}.")
+    for step in workflow["commands"]:
+        if own := own_command(step):                  # about the robot himself, such as "do not disturb"
+            jarvis_events.emit("own", name=own, text=step.lower())
+        else:
+            execute(step)
+        if is_cancelled():
+            return
+    workflow["executions"] = workflow.get("executions", 0) + 1
+    workflow_manager.save_workflows()
+
+
+_BUILD = re.compile(r"^(?:(?:hey|ok|okay|jarvis|please|now|so|and|can you|could you|will you|would you|i (?:want|need|would like|d like)(?: you)?(?: to)?|help me(?: to)?|lets|let us|go ahead and)[, ]+)*"
+                    r"(?:build|create|make|generate|design|develop|code|set ?up|start|(?:a|an|some) (?:new )?(?:\w+ )?(?:website|web ?app|site|web ?page|landing page|project)\b)")
+
+
+def asks_to_build(command):
+    """A clear order to make something, not a question or a word about something that exists"""
+    return bool(_BUILD.match(re.sub(r"[^\w, ]", "", command.lower()).strip()))
+
+
+def site_name(command):
+    """"build me a website for my nail salon called Glow" -> Glow; without a name -> NailSalon"""
+    words = re.sub(r"[^\w ]", "", command.lower())
+    m = re.search(r"\b(?:called|named)\s+(.+)", words) or re.search(r"\b(?:for|about|on)\s+(.+)", words)
+    rest = m[1] if m else re.sub(r".*?\b(?:build|create|make|generate|design|develop|code|start)\b", "", words, count=1)
+    rest = re.sub(r"\b(?:me|my|our|a|an|the|new|simple|nice|please|website|web|site|app|page|business|for)\b", " ", rest)
+    return "".join(w.title() for w in rest.split()[:4]) or "MyWebsite"
 
 
 # -----------------------
@@ -315,6 +342,10 @@ def get_ai_intent(command):
         pass
     result = intent_router.route(command) if ROUTER_AVAILABLE else None
     if result:
+        result["open_browser"] = result["open_browser"] and bool(re.search(r"\b(?:open|search|google|browse|online|look up)\b", command))
+        if result["intent"] in ("website_builder", "project_starter") and not asks_to_build(command):
+            print("[INTENT] You didn't ask me to build anything, so this gets an answer")
+            result.update(intent="chat", open_browser=False)
         _route.now = result
         data = intent_router.to_intent_data(result, command)
         print(f"[INTENT] AI router -> {data['intent']} ({result['source']}, "
@@ -603,6 +634,10 @@ def execute(command):
     if command in ("stop", "quit", "exit"):
         print(f"[CONTROL] Bare {command} received; shutting down JARVIS")
         force_shutdown()
+        return
+    if name := workflow_manager.find(command):
+        jarvis_events.emit("intent", name="workflow")
+        run_workflow(name)
         return
     # Instant commands (apps, windows, volume, time, directions...): no AI call needed. "Switch to Claude" means the AI, not the app.
     if not re.search(r"\b(?:claude|groq|cloud|auto(?:matic)?(?: mode)?)$", command) and quick_commands.handle(command, speak_and_ui):
@@ -1027,7 +1062,6 @@ def execute(command):
             weather_info = get_weather(location_for_weather)
             speak_and_ui(weather_info)
             # Fetch weather articles
-            get_relevant_articles(f"weather {location_for_weather}")
         except:
             speak_and_ui("Could not fetch weather information")
         return
@@ -1037,21 +1071,14 @@ def execute(command):
     # -----------------------
     if intent == "news":
         try:
-            if not SMART_WEB_AVAILABLE:
-                raise Exception("Smart web not available")
-            print(f"[NEWS] Fetching news about: {target}")
-            if ML_AVAILABLE:
-                learner.log_command(command, category="news", success=True)
-            summary = fetch_news_with_videos(target if target else "general")
-            speak(summary)
+            topic = "" if target in ("", "general") else target
+            found = headlines(topic)
+            recent.results[:] = [(h["title"], h["url"]) for h in found[:3]]
+            speak((f"The news about {topic}: " if topic else "The news: ") + ". ".join(h["title"] for h in found) + ". Say open the first one to read it."
+                  if found else f"I found no news about {topic}.")
         except Exception as e:
-            print(f"[NEWS] Fallback mode")
-            speak(f"Opening news websites about {target if target else 'general news'}")
-            try:
-                webbrowser.open("https://www.reddit.com/r/news/", new=1)
-                webbrowser.open("https://bbc.com/news", new=1)
-            except:
-                pass
+            print(f"[NEWS] {type(e).__name__}: {e}")
+            speak("I couldn't reach the news just now. Try again in a minute.")
         return
 
     # -----------------------
@@ -1228,40 +1255,11 @@ def execute(command):
                 else:
                     speak("No commands provided for workflow.")
             
-            elif "execute" in cmd_lower or "run" in cmd_lower:
-                # Execute a workflow
-                workflows_list = list(workflow_manager.workflows.keys())
-                if not workflows_list:
-                    speak("You have no workflows yet.")
-                    return
-                
-                speak(f"Available workflows: {', '.join(workflows_list)}")
-                workflow_name = input("Which workflow to run? ").strip().lower()
-                
-                if workflow_name in workflow_manager.workflows:
-                    speak(f"Executing {workflow_name}...")
-                    success, results = workflow_manager.execute_workflow(workflow_name, process_audio)
-                    if success:
-                        speak(f"Workflow {workflow_name} completed!")
-                    else:
-                        speak(f"Workflow failed: {results}")
-                else:
-                    speak("Workflow not found.")
-            
             else:
-                # List workflows (default behavior for "show workflows", "list workflows", etc)
-                if not workflow_manager.workflows:
-                    speak("You have no workflows yet. Say create workflow to make one.")
-                    print("[WORKFLOW] No workflows available")
-                else:
-                    workflows_list = workflow_manager.list_workflows()
-                    print(workflows_list)
-                    
-                    # Speak a summary
-                    workflows_count = len(workflow_manager.workflows)
-                    workflow_names = list(workflow_manager.workflows.keys())
-                    speak(f"You have {workflows_count} workflows: {', '.join(workflow_names)}")
-        
+                names = [n.replace("_", " ") for n in workflow_manager.workflows]
+                speak(f"You have {len(names)} workflows: {', '.join(names)}. Say run, and then the name." if names
+                      else "You have no workflows. Say create workflow to make one.")
+
         except Exception as e:
             print(f"[WORKFLOW ERROR] {e}")
             import traceback
@@ -1661,66 +1659,21 @@ def execute(command):
         try:
             print("[WEBSITE BUILDER] Processing website builder command")
             
-            # Detect theme from keywords
-            theme = 'clean'
-            if 'cars' in command.lower() or 'car' in command.lower():
-                theme = 'cars'
-            elif 'tech' in command.lower() or 'technology' in command.lower():
-                theme = 'tech'
-            elif 'business' in command.lower():
-                theme = 'business'
-            elif 'creative' in command.lower():
-                theme = 'creative'
-            elif 'nature' in command.lower() or 'green' in command.lower():
-                theme = 'nature'
-            
-            if "website" in command:
-                project_name = command.replace("build", "").replace("website", "").replace("create", "").replace("for", "").strip()
-                project_name = project_name if project_name else "MyWebsite"
-                project_name = project_name.title().replace(" ", "")
-                
-                # Directly create with detected theme
-                response = website_builder_pro.create_website(
-                    project_name, 
-                    f"Welcome to {project_name}! Professional and modern design.",
-                    theme=theme
-                )
-                speak_and_ui(f"✨ {response}")
-                print(f"[WEBSITE] Created website: {project_name} with {theme} theme")
-                return
-                
-            elif "app" in command or "todo" in command:
-                app_name = command.replace("build", "").replace("app", "").replace("create", "").strip()
-                app_name = app_name if app_name else "MyApp"
-                app_name = app_name.title().replace(" ", "")
-                
-                response = website_builder_pro.create_website(
-                    app_name,
-                    "Productivity app for managing tasks",
-                    theme='tech'
-                )
-                speak_and_ui(f"✨ {response}")
-                return
-                
-            elif "calculator" in command:
-                response = website_builder_pro.create_website(
-                    "Calculator",
-                    "Advanced scientific calculator",
-                    theme='tech'
-                )
-                speak_and_ui(f"✨ {response}")
-                return
-                
-            else:
-                # Default to creating website
-                response = website_builder_pro.create_website(
-                    "MyWebsite",
-                    "A beautiful modern website",
-                    theme=theme
-                )
-                speak_and_ui(f"✨ {response}")
-                return
-                
+            theme = next((t for t, words in (("cars", r"cars?"), ("tech", r"tech|technology|software|ai"), ("business", r"business|company|agency"),
+                                             ("creative", r"creative|art|salon|nails?|beauty|music|photo\w*"), ("nature", r"nature|green|garden|plants?"))
+                          if re.search(rf"\b(?:{words})\b", command)), "clean")
+            name = base = site_name(command)
+            number = 2
+            while os.path.exists(os.path.join(website_builder_pro.projects_dir, name)):      # never write over an older one
+                name, number = f"{base}{number}", number + 1
+            spoken = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", base)
+            print(website_builder_pro.create_website(name, f"Welcome to {spoken}.", theme=theme))
+            page = os.path.join(website_builder_pro.projects_dir, name, "index.html")
+            tasks.step("check", "Checking the website")
+            wrong = checker.broken_site(page)
+            tasks.step("website_builder", "Opening it")
+            recent.show(name, page)
+            speak_and_ui(f"I made a website called {spoken} and opened it. It's a starting page with sample text." + (f" One problem: {wrong}." if wrong else ""))
         except Exception as e:
             speak_and_ui(f"Website builder error: {str(e)}")
             print(f"[WEBSITE BUILDER ERROR] {e}")
@@ -1770,14 +1723,13 @@ def execute(command):
         
         # For everything else: ask the AI
         print("[AI] Asking...")
-        response = ask_ai_text(command, hard=_route.now.get("hard", False))
-        
-        # No answer
-        if not response:
-            print("[AI] No answer")
-            response = f"I understand you asked about '{command}'. Let me search for more information on that."
-        elif response.strip() == "":
-            response = f"I found it but got an empty response. Searching for '{command}' online instead."
+        hard = _route.now.get("hard", False) or is_hard(command)
+        response = ask_ai_text(original_command, hard=hard)
+        if not response or not response.strip():
+            speak_and_ui("I couldn't reach the AI just now. Try again in a minute.")
+            return
+        if hard:
+            response, _ = checker.check(original_command, response, keep="It is read aloud: plain sentences, no Markdown.")
         
         # Personalize if ML is available
         if ML_AVAILABLE:
@@ -1795,29 +1747,9 @@ def execute(command):
             except:
                 pass
         
-        # 🌐 Open Chrome for visual results
-        if not browser_allowed():
-            print("[WEB] Skipping browser - a spoken answer is enough")
-            return
-        print("[WEB] Opening relevant websites in Chrome...")
-        try:
-            
-            search_query = command.replace(" ", "+").lower()
-            
-            # Open Google search
-            google_url = f"https://www.google.com/search?q={search_query}"
-            webbrowser.open(google_url, new=1)
-            print(f"[WEB] -> Google: {command}")
-            
-            # Open Reddit (new tab)
-            time.sleep(0.3)
-            reddit_url = f"https://www.reddit.com/search/?q={search_query}"
-            webbrowser.open(reddit_url, new=1)
-            print(f"[WEB] -> Reddit: {command}")
-            
-        except Exception as e:
-            print(f"[WEB] Could not open websites: {type(e).__name__}")
-        
+        if browser_allowed():                        # you asked to see something online
+            recent.search(_route.now.get("target") or command, "google")
+
     except Exception as e:
         print(f"[ERROR] {type(e).__name__}: {str(e)[:50]}")
         speak_and_ui("I'm here. What do you need?")
@@ -1875,12 +1807,6 @@ def start_services(run_plan=True):
         except Exception as e:
             print(f"[ALERTS WARNING] Could not start alert monitor: {e}")
     
-        try:
-            # Setup default workflows on first run
-            setup_default_workflows()
-            print("[WORKFLOWS] Default workflows initialized")
-        except Exception as e:
-            print(f"[WORKFLOWS WARNING] Could not setup workflows: {e}")
     
         try:
             # Start dashboard server

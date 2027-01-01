@@ -1,4 +1,3 @@
-import webbrowser
 import smtplib
 import imaplib
 import email
@@ -29,15 +28,24 @@ WEATHER_CODES = {
     95: "a thunderstorm", 96: "a thunderstorm with hail", 99: "a thunderstorm with heavy hail",
 }
 
+def headlines(topic="", count=4):
+    """[{title, url}] - the newest headlines from Google News"""
+    import xml.etree.ElementTree as ET
+    general = topic.lower().strip() in ("", "general", "today", "latest", "the news")
+    feed = requests.get("https://news.google.com/rss" + ("" if general else "/search"), timeout=8,
+                        params={"hl": "en-IN", "gl": "IN", "ceid": "IN:en", **({} if general else {"q": topic})})
+    feed.raise_for_status()
+    found = [(item.findtext("title") or "", item.findtext("link") or "") for item in ET.fromstring(feed.content).iter("item")]
+    return [{"title": title.rsplit(" - ", 1)[0], "url": url} for title, url in found if title][:count]
+
+
 def get_weather(location=""):
-    """Get real-time weather from Open-Meteo (free, no API key) and open the forecast in the browser"""
+    """Get real-time weather from Open-Meteo (free, no API key) """
     if not location or location == "current":
         from geolocation import get_user_location
         location = get_user_location()["city"]
 
     print(f"[WEATHER] Fetching weather for: {location}")
-    print(f"[WEATHER] Opening forecast in browser for {location}...")
-    webbrowser.open(f"https://weather.com/weather/today/l/{location}")
 
     try:
         found = requests.get("https://geocoding-api.open-meteo.com/v1/search",
@@ -60,13 +68,12 @@ def get_weather(location=""):
         weather_desc = (f"In {where}: It's currently {round(now['temperature_2m'])} degrees Celsius"
                         f"{' and ' + condition if condition else ''}. "
                         f"Humidity is {now['relative_humidity_2m']} percent with winds at "
-                        f"{round(now['wind_speed_10m'])} kilometers per hour. "
-                        "I'm opening the live forecast in your browser.")
+                        f"{round(now['wind_speed_10m'])} kilometers per hour.")
         print(f"[WEATHER] [OK] Got weather: {weather_desc}")
         return weather_desc
     except Exception as e:
         print(f"[WEATHER ERROR] {e}")
-        return f"I am opening the weather forecast for {location} in your browser. Check the page for live updates."
+        return f"I couldn't get the weather for {location} just now. Try again in a minute."
 
 # -----------------------
 # EMAIL

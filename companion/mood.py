@@ -7,7 +7,7 @@ import re
 import time
 
 RESEARCHING = {"research", "news", "screen", "reading", "open_website", "weather", "directions", "restaurant", "maps",
-               "check_email", "events_summary", "memory_recall"}
+               "check_email", "events_summary", "memory_recall", "check", "find_file", "clipboard", "briefing"}
 WORKING = {"daily_clips", "youtube_shorts", "clip_live", "instagram_reels", "website_builder", "project_starter", "send_email",
            "media", "workflow", "system", "developer", "channel_management", "make_suggestions"}
 # Commands that DO something, so finishing one is worth a smile (answering a question isn't)
@@ -17,6 +17,14 @@ _FAILED = re.compile(r"\b(?:could ?n[o']?t|can(?:no|')t|failed|error|went wrong|
 _LOST = re.compile(r"\b(?:didn't (?:catch|understand|get that)|don't understand|not sure what you|say (?:that|it) again|rephrase)\b", re.I)
 
 SLEEPY_AFTER = 6 * 60
+
+# how he feels when nothing is going on, and what he does then (gestures of robot.js)
+FEELINGS = {
+    "playful": ["dance", "jump", "spin", "peekaboo", "hum", "wink", "flip"], "content": ["stretch", "hum", "peek", "wave", "wink", "sneeze"],
+    "proud": ["proud", "dance", "wink", "flip"], "loved": ["love", "shy", "giggle"], "dizzy": ["dizzy"], "sulky": ["sulk", "shake"],
+    "bored": ["sigh", "peekaboo", "sulk", "peek", "juggle"], "curious": ["peek", "read", "juggle"], "drowsy": ["yawn", "stretch", "sigh"],
+}
+BORED_AFTER = 150
 
 
 def outcome(intent, replies, crashed=False, cancelled=False):
@@ -41,6 +49,7 @@ class Mood:
         self.active = clock()
         self._flash = ("", 0)               # a short-lived state: happy, error, confused, notification, curious
         self._hearing = 0
+        self._feeling = ("", 0)
 
     def touch(self):
         self.active = self.clock()
@@ -53,6 +62,22 @@ class Mood:
     def flash(self, state, seconds):
         self._flash = (state, self.clock() + seconds)
         self.touch()
+
+    def feel(self, name, seconds=240):
+        self._feeling = (name, self.clock() + seconds)
+
+    def feeling(self, hour=None):
+        """From what really happened: being petted, shaken, a job done, how long you've been away, the time of day"""
+        name, until = self._feeling
+        if name and self.clock() < until:
+            return name
+        hour = time.localtime().tm_hour if hour is None else hour
+        quiet = self.clock() - self.active
+        if hour >= 23 or hour < 6:
+            return "drowsy"
+        if quiet > BORED_AFTER:
+            return "bored"
+        return ("playful", "content", "curious")[int(self.clock() // 300) % 3]
 
     def state(self):
         now = self.clock()

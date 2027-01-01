@@ -86,7 +86,7 @@ class ConversationMemory:
             context_info += "\nLast three exchanges (use only when relevant):\n"
             for exchange in self.history[-3:]:
                 context_info += f"- User: {exchange.get('user', '')[:300]}\n"
-                context_info += f"  Assistant: {exchange.get('response', '')[:300]}\n"
+                context_info += f"  Assistant: {exchange.get('response', '')[:600]}\n"
         
         return context_info
     
@@ -120,6 +120,19 @@ class ConversationMemory:
                     return word
         
         return "general"
+
+
+def just_said(count=3, minutes=30):
+    """The last few exchanges, if they were a moment ago: what "it" and "that" mean"""
+    now, lines = datetime.now(), []
+    for ex in get_memory().history[-count:]:
+        try:
+            old = (now - datetime.fromisoformat(ex.get("timestamp", ""))).total_seconds() > minutes * 60
+        except ValueError:
+            old = True
+        if not old:
+            lines.append(f"User: {ex.get('user', '')[:140]}\nJARVIS: {ex.get('response', '')[:200]}")
+    return "JUST SAID:\n" + "\n".join(lines) + "\n" if lines else ""
 
 
 # Global instance

@@ -72,7 +72,7 @@ def speak(text):
                 _stop.clear()
                 try:
                     # Create fresh engine for each speech (more reliable)
-                    eng = pyttsx3.init()
+                    eng = pyttsx3.engine.Engine()      # not init(): that hands back the last sentence's finished engine, which stays silent
                     eng.setProperty('rate', VOICE["rate"])
                     eng.setProperty('volume', VOICE["volume"])
                     

@@ -92,6 +92,22 @@ def posted_on(day: date) -> bool:
     return any(p["day_date"] == day.isoformat() for p in _posts())
 
 
+def today_line(today: date | None = None) -> str:
+    """Today's plan Short in one sentence"""
+    plan, today = load_plan(), today or date.today()
+    day = day_number(plan, today)
+    if not active(today):
+        return "Nothing is being made or uploaded right now."
+    _init()
+    with db.connect() as connection:
+        row = connection.execute("SELECT title, publish_at FROM plan_posts WHERE day_date = ?", (today.isoformat(),)).fetchone()
+    if not row:
+        return f"Nothing is being made right now. The Short for day {day} isn't done yet. Say run today's plan and I'll make it."
+    when = datetime.fromisoformat(row["publish_at"].replace("Z", "+00:00")) if row["publish_at"] else None
+    return f"The Short for day {day} is uploaded: {row['title']}. " + (
+        f"It goes public at {when.astimezone().strftime('%I:%M %p').lstrip('0')}." if when and when > datetime.now().astimezone() else "It's public.")
+
+
 def _report_done(name: str) -> bool:
     _init()
     with db.connect() as connection:

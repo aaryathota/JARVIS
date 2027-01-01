@@ -45,7 +45,8 @@ without that, set the environment variable `JARVIS_NO_PLAN=1` first.
   Reports stay in `reports/`.
 - "Stop" ends what he is saying or doing. "Go to sleep" and "wake up" work too. Say "quit" to close him.
 - He roams: along the bottom of the screen, on top of your window, to the side to see what you're doing. Settings > Movement turns
-  that down or off. "Come here" brings him to the mouse, "go home" sends him back. Double-click him for a dance.
+  that down or off. When nothing happens he hums, juggles, sulks or dances, depending on how he feels: pet him, shake him, leave him
+  alone, or say "play tag". "Come here" brings him to the mouse, "go home" sends him back. Double-click him for a dance.
 - Size, movement, animation strength, voice, shortcuts, do not disturb and "Open with Windows" (off) are in Settings.
   He hides by himself for full-screen games, videos and presentations.
 
@@ -78,6 +79,19 @@ it is, who is on it and for how long. "What are you doing" lists them, "stop" en
 | Clipper | Shorts and Reels | "Run today's plan" |
 | Penny | Email, reminders, todos | "Remind me at 6 to call mum" |
 | Dash | Apps and quick PC jobs | "Open Spotify" |
+| Vera | Checks the others' work | "Are you sure?" |
+
+"Stop the agents" sends them home and ends their work, except a Short that is being made: "stop the short" ends that. Ask "how long till the Short
+is done" for its progress, which is an estimate until the upload itself.
+
+Vera checks answers to hard questions, research reports (against their sources), code and websites before you get them. She is a second AI, so
+she catches many mistakes, not all.
+
+### What he remembers of the conversation
+
+"Open YouTube", then "search best anime fights", then "play the second one": it all happens in the same tab, if that tab is the visible one in
+its window. "Open the website you just made", "it doesn't run, check again", "what did you just do" and "do that again" work too. He builds a
+website or project only when you clearly order it.
 
 ### How he listens
 
@@ -109,6 +123,17 @@ Your home city and the caption style are in `settings.json`. The old web dashboa
 - Directions: "directions to Gateway of India", "take me to Dadar by train", "directions from Andheri to Bandra", "how far is Pune from Mumbai", "find a petrol pump near me", "show Juhu on the map"
 - Saved places: "my home is at ...", "my office is at ...", then "take me home"
 - PC: "what time is it", "time in London", "battery", "screenshot", "lock my PC", "refresh apps"
+
+*Everyday helpers:*
+- "Brief me": weather, calendar, to-dos, today's Short and the headlines
+- "Focus for 50 minutes on maths": he stays quiet until then. "How long is left", "stop focus"
+- "Find my physics pdf", "open my last download", then "open the second one"
+- "Summarize what I copied", "rewrite what I copied politely". Passwords and codes are refused
+- "Type Hello Ravi, see you at 5": types into the window in front, when you say it out loud
+- "Flip a coin", "roll a dice", "play rock paper scissors"
+
+*Workflows:* "run my morning routine", "start study session", "coding session", "channel check", "client work", "take a break", "wind down".
+Change them or add your own under Tools.
 
 *Understood by AI:*
 - "What's the weather today?"

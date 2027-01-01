@@ -6,6 +6,7 @@ handle() returns True when it dealt with the command. Runs before the AI router,
 import os
 import re
 
+import extras
 import file_reader
 import jarvis_events
 import long_memory
@@ -13,14 +14,14 @@ import screen_reader
 import tasks
 from companion import settings
 
-_POLITE = re.compile(r"^(?:(?:hey|ok|okay|hi)\s+)?(?:jarvis[, ]+)?(?:(?:can|could|will|would) you\s+)?(?:please\s+)?", re.I)
+_POLITE = re.compile(r"^(?:(?:hey|ok|okay|hi|hello|yo|no|so|and|now|then)[, ]+)*(?:jarvis[, ]+)?(?:(?:can|could|will|would) you\s+)?(?:please\s+)?", re.I)
 
 
 def handle(command, say):
     c = _POLITE.sub("", (command or "").strip()).strip(" .!?")
     plain = re.sub(r"[^\w\s]", "", c.lower()).strip()
     try:
-        return _which_ai(plain, say) or _memory(c, plain, say) or _look(c, say) or _research(c, say)
+        return _which_ai(plain, say) or _memory(c, plain, say) or extras.handle(c, say) or _look(c, say) or _research(c, say)
     except Exception as e:
         print(f"[SKILLS ERROR] {type(e).__name__}: {e}")
         say("Something went wrong with that. The log has the details.")
@@ -84,8 +85,8 @@ def _look(c, say):
 
 
 def _research(c, say):
-    m = re.fullmatch(r"(?:(?:do|run|start|conduct|make|perform)(?: me)? )?(?:(?:a|an|some) )?(?:(?:deep|proper|detailed|full|in[- ]depth)[- ]?)?"
-                     r"(?:research|deep[- ]?dive)(?: (?:on|about|into|for))? (.+)", c, re.I)
+    m = re.fullmatch(r"(?:i (?:want|need)(?: you)? to |help me (?:to |with )?|lets )?(?:(?:do|run|start|conduct|make|perform)(?: me)? )?(?:(?:a|an|some) )?(?:(?:deep|proper|detailed|full|in[- ]depth)[- ]?)?"
+                     r"(?:research|deep[- ]?dive)(?: (?:on|about|into|for|regarding))? (.+)", c, re.I)
     if not m or re.match(r"(?:papers?|projects?|team|was|is)\b", m[1], re.I):
         return False
     topic, show_in = research_topic(m[1])
@@ -105,7 +106,7 @@ def research_topic(text):
 def research(topic, say, show_in=""):
     """The agents research it together"""
     jarvis_events.emit("intent", name="research")
-    jarvis_events.emit("team", names=["sage", "scout"])
+    jarvis_events.emit("team", names=["sage", "scout", "vera"])
     try:
         if re.fullmatch(r"(?:this|that|it|what(?:'?s| is) on (?:my|the) screen|(?:this|my|the) (?:page|screen|topic|article))", topic, re.I):
             tasks.step("screen", "Reading your screen for the topic")

@@ -16,6 +16,7 @@ import shutil
 import tempfile
 import time
 
+import job_status
 from paths import DOWNLOADS, ensure as ensure_dirs
 
 # Delete each clip from disk once it has been uploaded to YouTube
@@ -76,6 +77,7 @@ def fetch_subtitles(video_url, video_id):
     import yt_dlp
 
     ensure_dirs(DOWNLOADS)
+    job_status.stage("subtitles")
     pattern = glob.escape(os.path.join(DOWNLOADS, f"source_{video_id}")) + "*.json3"
     for lang in ("en", "en-orig"):
         waits = (5, 30, 90)                 # YouTube's subtitle rate limit usually clears within minutes
@@ -121,6 +123,7 @@ def _whisper_window_transcript(video_url, video_id, duration, window=720):
         start = max(0.0, min(duration * 0.2, duration - window))      # skip the intro
         end = min(duration, start + window)
         prefix = os.path.join(DOWNLOADS, f"audio_{video_id}")
+        job_status.stage("listening")
         opts = {"format": "bestaudio[ext=m4a]/bestaudio", "noplaylist": True, "quiet": True,
                 "no_warnings": True, "outtmpl": prefix + ".%(ext)s",
                 "download_ranges": download_range_func(None, [(start, end)]), **_ffmpeg_opts()}
@@ -288,7 +291,7 @@ def create_and_upload_clips_from_video(video_url, num_clips=2, clip_duration=30,
         if manage_job_status and not job_status.is_running():
             job_status.start(num_clips, video_url)
         if manage_job_status:
-            job_status.step("Reading source video")
+            job_status.stage("reading")
 
         from ffmpeg_finder import find_ffmpeg
         ffmpeg_path = find_ffmpeg()
@@ -344,6 +347,7 @@ def create_and_upload_clips_from_video(video_url, num_clips=2, clip_duration=30,
 
         # Step 3: choose the moments (heatmap + transcript + AI), skip ranges clipped before
         moments = []
+        job_status.stage("picking")
         if SMART_CLIPPING and video_duration > clip_duration:
             try:
                 from clip_picker import pick_viral_moments

@@ -35,6 +35,8 @@ RULES = [
                      "start uploading", "start uploads", "start the uploads", "start upload",
                      # 30-day clipping plan
                      "today's plan", "todays plan", "run the plan", "start the plan", "daily plan",
+                     "continue the plan", "continue today's plan", "continue the short", "continue plan", "resume the plan", "resume today's plan", "resume the short",
+                     "restart the plan", "restart the short", "redo the short", "finish the short", "finish the plan", "make today's short", "make todays short",
                      "30 day plan", "30-day plan", "thirty day plan", "clipping plan", "plan workflow"], "command"),
     ("channel_management", ["add channel", "remove channel", "enable channel", "disable channel"], "command"),
     ("youtube_shorts", ["shorts", "youtube shorts", "make clips", "create clips", "clip this",

@@ -91,7 +91,7 @@ export function askCard(q) {
       : h('form', { onsubmit: (e) => { e.preventDefault(); if (field.value.trim()) answer(field.value.trim()); } }, field, h('button', { class: 'btn main' }, 'Answer'), h('button', { class: 'btn', type: 'button', onclick: () => call('cancel') }, 'Cancel')))];
 }
 
-const AGENTS = { scout: 'Scout', dj: 'DJ', tube: 'Tube', sage: 'Sage', clipper: 'Clipper', penny: 'Penny', dash: 'Dash' };
+const AGENTS = { scout: 'Scout', dj: 'DJ', tube: 'Tube', sage: 'Sage', clipper: 'Clipper', penny: 'Penny', dash: 'Dash', vera: 'Vera' };
 
 /** The conversation: messages, what he's working on, his questions, and the text box. */
 export function chat(root, { limit = 60 } = {}) {
@@ -126,7 +126,8 @@ export function chat(root, { limit = 60 } = {}) {
     const rows = job?.running && !running.some((t) => t.agent === 'clipper') ? [...running, { id: 0, text: 'Making your video', agent: 'clipper' }] : running;
     task.hidden = !rows.length;
     task.replaceChildren(...rows.map((t) => h('li', { class: 'task' }, h('div', {}, h('b', {}, t.text),
-      h('span', {}, t.stopping ? 'Stopping after this step' : t.agent === 'clipper' && job?.running ? `${job.step}${job.total > 1 ? ` (${made} of ${job.total})` : ''}` : t.agent ? (t.note ? `${AGENTS[t.agent]}: ${t.note}` : `${AGENTS[t.agent]} is on it`) : 'Thinking')),
+      h('span', {}, t.stopping ? 'Stopping after this step' : t.agent === 'clipper' && job?.running ? `${job.step}, about ${job.percent || 0}%${job.total > 1 ? ` (${made} of ${job.total})` : ''}` : t.agent ? (t.note ? `${AGENTS[t.agent]}: ${t.note}` : `${AGENTS[t.agent]} is on it`) : 'Thinking'),
+        t.agent === 'clipper' && job?.running ? h('progress', { max: 100, value: job.percent || 0, 'aria-label': 'Progress of your video' }) : null),
     h('button', { class: 'btn', type: 'button', 'aria-label': `Stop: ${t.text}`, onclick: () => call('cancel', { which: t.id || 'clipper' }) }, icon('stop'), 'Stop'))));
     if (working) { log.append(dots); log.scrollTop = log.scrollHeight; } else dots.remove();
   }

@@ -11,8 +11,9 @@ from urllib.parse import quote_plus
 import desktop_control as pc
 import jarvis_events
 import navigation as nav
+import recent
 
-_POLITE = re.compile(r"^(?:(?:hey|ok|okay|hi)\s+)?(?:jarvis[, ]+)?(?:(?:can|could|will|would) you\s+)?(?:please\s+)?")
+_POLITE = re.compile(r"^(?:(?:hey|ok|okay|hi|hello|yo|no|so|and|now|then)[, ]+)*(?:jarvis[, ]+)?(?:(?:can|could|will|would) you\s+)?(?:please\s+)?")
 
 # whole command -> (keys, times)
 _KEYS = [
@@ -139,21 +140,62 @@ def _here(origin):
     return "" if origin in ("here", "my location", "my current location", "current location") else origin
 
 
-def _youtube(c, say):
-    m = re.fullmatch(r"(?:search|look up|find)(?: for)? (.+) (?:on|in) youtube|(?:search )?youtube(?: for| search) (.+)"
-                     r"|search (?:on )?youtube(?: for)? (.+)|(?P<play>(?:play|watch|put on) (.+) (?:on|in|from) youtube)", c)
+_NOT_A_SEARCH = re.compile(r"(?:my|our) |(?:(?:the|a) )?(?:files?|e?mails?|inbox|folders?|calendar|notes?|reminders?|memor(?:y|ies))\b")
+
+
+def _search(c, say):
+    """A search on the site you name, else on the one you're looking at or that he just opened, in that same tab"""
+    sites, what = "|".join(recent.SEARCH), "(?P<what>.+?)"
+    m = (re.fullmatch(rf"(?:search(?: up| for)*|look (?:up|for)|find|pull up) {what} (?:on|in) (?P<site>{sites})", c)
+         or re.fullmatch(rf"(?:search )?(?:on )?(?P<site>{sites}) (?:(?:search )?for|search) {what}|search (?:on )?(?P<site2>{sites}) (?P<what2>.+)", c)
+         or re.fullmatch(rf"(?P<site>google) {what}", c))
+    if m:
+        groups = m.groupdict()
+        site, what = groups["site"] or groups["site2"], groups["what"] or groups["what2"]
+        if what.split()[0] in ("maps", "drive", "docs", "earth", "calendar", "sheets"):
+            return False
+    else:
+        m = re.fullmatch(rf"(?P<verb>search(?: up| for)*|look (?:up|for)|pull up)(?: (?:on |in )?there for)? {what}(?: (?:on|in) (?:there|it|that(?: site| tab)?)| there)?", c)
+        if not m or _NOT_A_SEARCH.match(m["what"]):
+            return False
+        what, site = re.sub(r"^(?:the web|the internet|online) for ", "", m["what"]), recent.site()
+        if not site and not m["verb"].startswith("search"):
+            return False                       # "look up ...": the AI answers it
+        site = site or "google"
+    if re.fullmatch(r"(?:it|that|this|them|those)(?: up)?", what):
+        return False                           # the AI knows from the conversation what "it" is
+    jarvis_events.emit("intent", name="youtube" if site == "youtube" else "quick")
+    recent.search(what, site)
+    if site != "youtube":
+        say(f"Searching {site.title()} for {what}.")
+        return True
+    found = _remember(_top_videos(what))
+    say(f"The top result is {found[0]['title']}, by {found[0].get('channel') or 'an unknown channel'}. Say play the first one to watch it." if found
+        else f"Here's YouTube for {what}.")
+    return True
+
+
+def _remember(found):
+    if found:
+        recent.results[:] = [(v["title"], "https://www.youtube.com/watch?v=" + v["id"]) for v in found]
+    return found
+
+
+def _play(c, say):
+    """"play lofi on youtube", or just "play lofi" while YouTube is what you have open"""
+    m = re.fullmatch(r"(?:play|watch|put on) (.+) (?:on|in|from) youtube", c)
+    if not m and recent.site() == "youtube":
+        m = re.fullmatch(r"(?:play|watch|put on) (?!.*\b(?:spotify|songs?|music|games?|trivia|questions|playlist|tag|paper)\b)(.+)", c)
     if not m:
         return False
     jarvis_events.emit("intent", name="youtube")
-    query = next(g for g in (*m.groups()[:3], m.group(5)) if g)
-    found = _top_videos(query)
-    if m.group("play") and found:
-        webbrowser.open("https://www.youtube.com/watch?v=" + found[0]["id"])
+    found = _remember(_top_videos(m[1]))
+    if found:
+        recent.go(recent.results[0][1], "youtube")
         say(f"Playing {found[0]['title']}.")
-        return True
-    webbrowser.open("https://www.youtube.com/results?search_query=" + quote_plus(query))
-    say(f"The top result is {found[0]['title']}, by {found[0].get('channel') or 'an unknown channel'}." if found
-        else f"Here's YouTube for {query}.")
+    else:
+        recent.search(m[1], "youtube")
+        say(f"Here's YouTube for {m[1]}.")
     return True
 
 
@@ -166,17 +208,6 @@ def _top_videos(query):
     except Exception as e:
         print(f"[YOUTUBE] Search failed: {type(e).__name__}")
         return []
-
-
-def _search(c):
-    m = re.fullmatch(r"(?:search|look up) (.+) on google|(?:search )?google(?: for)? (.+)|search on google(?: for)? (.+)|search for (.+)", c)
-    if m:
-        query = next(g for g in m.groups() if g)
-        if query.split()[0] in ("maps", "drive", "docs", "earth", "calendar", "sheets"):
-            return None
-        webbrowser.open("https://www.google.com/search?q=" + quote_plus(query))
-        return query
-    return None
 
 
 def handle(command, say):
@@ -198,10 +229,8 @@ def handle(command, say):
                 return True
         if _time_and_pc(c, say) or _navigate(c, say):
             return True
-        if _youtube(c, say):
-            return True
-        if query := _search(c):
-            say(f"Searching for {query}.")
+        plain = c.replace("'", "")
+        if recent.pick(plain, say) or recent.open_made(plain, say) or recent.what_happened(plain, say) or _play(c, say) or _search(c, say):
             return True
 
         if re.fullmatch(r"close (?:this|the|current|this window|the window|current window|window)", c):
@@ -223,8 +252,14 @@ def handle(command, say):
             if verb in ("start", "run", "go") and not (
                     pc.find_app(target, loose=False) or pc.norm(target) in pc.SITES or pc.norm(target) in pc.FOLDERS):
                 return False                   # "start a project", "go to dadar": let the AI decide
+            site = pc.norm(target)
+            if site in recent.SEARCH and (tab := pc.browser_tab(site)) and pc._to_front(tab):
+                recent.opened(site, pc.SITES.get(site, ""))
+                say(f"{target.title()} is already open. Here it is.")
+                return True
             opened = pc.open_things(target)
             if opened:
+                recent.opened(pc.norm(opened[-1]), pc.SITES.get(pc.norm(opened[-1]), ""))
                 print(f"[QUICK] Opened {', '.join(opened)}")
                 say(f"Opening {' and '.join(opened)}.")
                 return True

@@ -4,29 +4,40 @@ Workflow Manager - Save and execute command chains
 
 import json
 import os
+import re
 from datetime import datetime
 
-WORKFLOWS_FILE = "workflows.json"
+WORKFLOWS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "workflows.json")
+
+# Ready to use. Each line is something you could say yourself.
+READY_MADE = {name: {"description": what, "commands": commands, "created": "ready-made", "executions": 0} for name, what, commands in (
+    ("morning_routine", "Your day, then the news", ["brief me", "tell me the news"]),
+    ("study_session", "Calm music on YouTube and 50 quiet minutes", ["play lofi study music on youtube", "focus for 50 minutes on studying"]),
+    ("coding_session", "VS Code, GitHub and 50 quiet minutes", ["open vs code", "open github", "focus for 50 minutes on coding"]),
+    ("channel_check", "How today's Short is doing, and YouTube Studio", ["how is today's short", "open youtube studio"]),
+    ("client_work", "Mail, calendar and your list for freelance work", ["check my emails", "what's on my calendar", "show my tasks"]),
+    ("take_a_break", "A joke, and a reminder to come back", ["tell me a joke", "remind me in 10 minutes to get back to work"]),
+    ("wind_down", "What's left and what's next, then quiet", ["show my tasks", "what's on my calendar", "do not disturb"]),
+)}
 
 class WorkflowManager:
     def __init__(self):
         self.workflows = self.load_workflows()
     
     def load_workflows(self):
-        """Load workflows from file"""
-        if os.path.exists(WORKFLOWS_FILE):
-            try:
-                with open(WORKFLOWS_FILE, 'r', encoding='utf-8') as f:
-                    return json.load(f)
-            except:
-                return {}
-        return {}
-    
+        """The ready-made ones with your own on top; one you deleted is kept as null, so it stays away"""
+        try:
+            with open(WORKFLOWS_FILE, encoding="utf-8") as f:
+                yours = json.load(f)
+        except (OSError, ValueError):
+            yours = {}
+        return {name: dict(w) for name, w in {**READY_MADE, **yours}.items() if w}
+
     def save_workflows(self):
         """Save workflows to file"""
         try:
             with open(WORKFLOWS_FILE, 'w', encoding='utf-8') as f:
-                json.dump(self.workflows, f, indent=2)
+                json.dump({**{name: None for name in READY_MADE if name not in self.workflows}, **self.workflows}, f, indent=2)
             return True
         except Exception as e:
             print(f"[WORKFLOW ERROR] Failed to save: {e}")
@@ -95,45 +106,17 @@ class WorkflowManager:
         
         return True, results
 
+    def find(self, command):
+        """The workflow a command names ("run my morning routine", "wind down"), or None"""
+        said = re.sub(r"[^a-z0-9 ]", "", command.lower().replace("_", " ").replace("-", " "))
+        said = re.sub(r"^(?:(?:hey|ok|okay|jarvis|please|can you|could you|lets|time for|its time for) )+", "", re.sub(r"\s+", " ", said).strip())
+        for name in self.workflows:
+            spoken = re.escape(name.lower().replace("_", " "))
+            if re.fullmatch(rf"(?:(?:run|start|do|begin|launch|execute|play) )?(?:my |the |a )?{spoken}(?P<word> workflow| routine)?(?: (?:please|now))?", said):
+                if name.endswith("mode") and "workflow" not in said:
+                    continue                                 # "work mode" is one of his modes
+                return name
+        return None
 
-# Global instance
+
 workflow_manager = WorkflowManager()
-
-# Example workflows that can be auto-created
-DEFAULT_WORKFLOWS = {
-    "morning_routine": {
-        "description": "Start your day with weather, news, and calendar",
-        "commands": [
-            "What's the weather today",
-            "Tell me the news",
-            "What's on my calendar today"
-        ]
-    },
-    "work_mode": {
-        "description": "Get ready for work",
-        "commands": [
-            "What are my system stats",
-            "Check my emails",
-            "Show me my calendar"
-        ]
-    },
-    "end_of_day": {
-        "description": "End your day summary",
-        "commands": [
-            "What happened while I was away",
-            "Summarize my tasks",
-            "Show me tomorrow's calendar"
-        ]
-    }
-}
-
-def setup_default_workflows():
-    """Setup default workflows on first run"""
-    if not workflow_manager.workflows:
-        for name, data in DEFAULT_WORKFLOWS.items():
-            workflow_manager.create_workflow(
-                name,
-                data['commands'],
-                data['description']
-            )
-        print("[WORKFLOWS] Default workflows created")

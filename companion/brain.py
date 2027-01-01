@@ -18,12 +18,16 @@ import jarvis_events
 import tasks
 from companion import mood
 
-_POLITE = r"(?:(?:hey |ok |okay )?jarvis[, ]+)?(?:(?:can|could|will) you )?(?:please )?"
-_CREW = r"(?:(?:all )?(?:of )?(?:my|the|your) )?(?:agents?|crew)"
+_POLITE = r"(?:(?:hey|hi|hello|yo|ok|okay|no|so|and|now)[, ]+)*(?:jarvis[, ]+)?(?:(?:can|could|will) you )?(?:please )?"
+_CREW = r"(?:(?:all )?(?:of )?(?:my|the|your|these|those) )?(?:sub[- ]?)?(?:agents?|crew)"
+_SHORT = r"(?:(?:the|my|today'?s|making the|making my|that|this|plan|youtube) )*(?:shorts?|videos?|uploads?|uploading|clips?|plan)"
 _NAMES = "|".join(tasks.AGENTS)
 _OWN = [                                                     # commands about the robot himself
     (r"(?:stop|cancel)(?: jarvis)?|(?:stop (?:talking|it|that)|cancel (?:it|that)|be quiet|shut up|never ?mind)", "stop"),
-    (rf"(?:stop|cancel) (?:everything|all(?: (?:the )?tasks)?)|stop {_CREW}", "stop_all"),
+    (r"(?:stop|cancel) (?:everything|all(?: (?:the )?tasks)?)", "stop_all"),
+    (rf"(?:stop|cancel) {_SHORT}", "stop_short"),
+    (rf"(?:stop|cancel|dismiss|recall|hide|close|put away|send(?: away| home| back)?|tell|get rid of) {_CREW}(?: to)?(?: (?:go|come))?(?: home| back| away)?(?: now)?"
+     rf"|{_CREW}[, ]+(?:stop|(?:go|come)(?: back)? home|go away|go back|you can go)(?: now)?|(?:send|tell) them(?: to)?(?: go)? (?:home|back|away)", "agents_home"),
     (rf"(?:stop|cancel) (?:the )?(?:{_NAMES})(?: agent)?", "stop_agent"),
     (r"(?:go to sleep|take a nap|go to bed|sleep now|rest now)", "sleep"),
     (r"wake up", "wake"),
@@ -35,17 +39,25 @@ _OWN = [                                                     # commands about th
     (r"(?:jump|wave|spin|stretch|giggle|nod)(?: for me)?|say hi|do a (?:jump|spin|trick)", "trick"),
     (rf"(?:run|start|call|summon|spawn|show|wake(?: up)?|bring(?: out)?|launch|deploy|activate|get)(?: me)? {_CREW}(?: out| up| here)?"
      r"|agents assemble", "agents"),
-    (rf"(?:hide|dismiss|close|put away|send(?: away| home)?) {_CREW}(?: home| away)?", "agents_home"),
-    (rf"(?:what (?:are|is) (?:you|{_CREW}) (?:doing|working on)|what'?s running)(?: (?:right )?now)?", "status"),
+    (rf"(?:what (?:are|is) (?:you|{_CREW}) (?:doing|working on|up to)|what'?s running)(?: (?:right )?now)?", "status"),
+    (r"(?:speak|talk)(?: out)?(?: loud| aloud)?(?: (?:to|with) me)?(?: again)?|say (?:it|something)(?: out)? (?:loud|aloud)|why (?:are|aren'?t) you (?:not )?(?:talking|speaking|so quiet|quiet|silent)(?: to me)?|unmute yourself", "aloud"),
+    (r"(?:are you (?:feeling )?(?:playful|bored|happy|sad|lonely|tired|okay|ok|angry)|how (?:are|do) you feel(?:ing)?|what'?s your mood)(?: (?:today|right now|now))?", "feeling"),
+    (r"(?:let'?s |let us )?play (?:tag|catch)(?: with me)?|catch me", "tag"),
     (r"come (?:here|to me|over here)", "come"),
     (r"(?:go|walk|roam|run|wander) around(?: (?:my|the) (?:screen|laptop|desktop))?|explore", "roam"),
     (r"go (?:home|to your (?:corner|place|spot))", "home"),
 ]
 
 
+def fix_name(text):
+    """What speech recognition makes of his name: "Javis", "Jervis", "Javistock" (Jarvis, stop)"""
+    text = re.sub(r"^\W*j[ae]+r?v[iae]s?[ -]?(?:stock|stuck|stop)\W*$", "Jarvis stop", text, flags=re.I)
+    return re.sub(r"\b(?:jav[iae]s|jerv[iae]s|jarv[ae]s)\b", "Jarvis", text, flags=re.I)
+
+
 def own_command(text):
     """The name of the command about the robot himself, or None"""
-    text = text.lower().strip(" .!?")
+    text = fix_name(text).lower().strip(" .!?")
     return next((name for pattern, name in _OWN if re.fullmatch(_POLITE + f"(?:{pattern})(?: please)?", text)), None)
 
 
@@ -164,6 +176,7 @@ class Brain:
         """Start a command. Returns at once; the task works on its own thread."""
         import control
         control.clear_cancel()
+        text = fix_name(text) if spoken else text
         own = own_command(text)
         if own:
             self._log("user", text)
@@ -241,6 +254,8 @@ class Brain:
         control.request_cancel() if not running else None
         if which == "all":
             stop = running
+        elif which == "others":                      # the agents' work, but not a Short that is half made
+            stop = [t for t in running if t.agent != "clipper"]
         elif which:
             stop = [t for t in running if which in (t.agent, t.id)]
         elif self.asking or self._ears:

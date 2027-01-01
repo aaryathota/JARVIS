@@ -3,81 +3,38 @@ SMART WEB BROWSER CONTROLLER
 AI-powered intelligent website routing, news with video clips, and context-based suggestions
 """
 
+import json
+import re
 import webbrowser
-from ai import ask_ai_text
+
+import conversation_memory
+import desktop_control as pc
+import recent
+from ai import ask_ai, ask_ai_text
 from utils import speak
 import threading
 import time
 
-# Website knowledge base for context matching
 
-def understand_purpose(command):
-    """Use AI to understand what the user actually wants to do"""
+
+def _where(command):
+    """(site he can search or '', address or '', what to search for) the AI reads from the command and the conversation"""
+    answer = ask_ai(f"""The user told a voice assistant: "{command}"
+
+{conversation_memory.just_said()}
+Which ONE web page do they want? "it", "that" and "there" mean what the conversation was about. Reply with only JSON:
+{{"site": one of {", ".join(recent.SEARCH)} if they want to look something up, else "",
+ "address": the address of the one website they named, else "",
+ "search": what to look up there, as few words as needed, else ""}}""", 200) or ""
     try:
-        prompt = f"""Analyze this command and identify the user's PURPOSE and WEBSITES to open:
-"{command}"
+        said = json.loads(re.search(r"\{.*\}", answer, re.S)[0])
+    except (TypeError, ValueError):
+        said = {}
+    site, address, search = (str(said.get(k) or "").strip() for k in ("site", "address", "search"))
+    if not re.fullmatch(r"(?:https?://)?(?:[\w-]+\.)+[a-z]{2,}(?:/\S*)?", address, re.I):
+        address = ""
+    return site.lower() if site.lower() in recent.SEARCH else "", address, search
 
-Respond in format:
-PURPOSE: [what are they trying to do]
-WEBSITES: [comma separated list of relevant websites]
-SEARCH_TERM: [if they need to search for something]
-
-Example 1: "I want to make a nice flyer"
-PURPOSE: graphic design
-WEBSITES: canva.com, figma.com
-SEARCH_TERM: flyer templates
-
-Example 2: "Help me learn Python"
-PURPOSE: programming education
-WEBSITES: freecodecamp.org, codecademy.com, claude.ai
-SEARCH_TERM: python tutorial for beginners
-
-Only respond with PURPOSE:|WEBSITES:|SEARCH_TERM: format."""
-
-        response = ask_ai_text(prompt).strip()
-        
-        # Parse response
-        result = {
-            "purpose": "",
-            "websites": [],
-            "search_term": ""
-        }
-        
-        for line in response.split("\n"):
-            if "PURPOSE:" in line:
-                result["purpose"] = line.split("PURPOSE:")[1].strip()
-            elif "WEBSITES:" in line:
-                websites_str = line.split("WEBSITES:")[1].strip()
-                result["websites"] = [w.strip() for w in websites_str.split(",") if w.strip()]
-            elif "SEARCH_TERM:" in line:
-                result["search_term"] = line.split("SEARCH_TERM:")[1].strip()
-        
-        return result
-    except Exception as e:
-        print(f"[SMART_WEB] Purpose detection error: {e}")
-        return {"purpose": "general", "websites": [], "search_term": ""}
-
-def smart_open_websites(websites_list, delay=1.5):
-    """Open multiple websites with smart delays"""
-    print(f"[SMART_WEB] Opening {len(websites_list)} websites...")
-    
-    def open_in_background():
-        for i, website in enumerate(websites_list, 1):
-            try:
-                # Add protocol if missing
-                if not website.startswith("http"):
-                    website = f"https://{website}"
-                
-                print(f"[SMART_WEB] {i}. Opening: {website[:60]}...")
-                webbrowser.open(website, new=1)
-                
-                if i < len(websites_list):
-                    time.sleep(delay)  # Delay between opening tabs
-            except Exception as e:
-                print(f"[SMART_WEB] Error opening {website}: {e}")
-    
-    # Run in background thread so it doesn't block
-    threading.Thread(target=open_in_background, daemon=True).start()
 
 def get_smart_suggestions(topic):
     """Get AI-powered suggestions for how to do something and open relevant websites"""
@@ -131,73 +88,16 @@ def fetch_news_with_videos(query="general"):
         return "Opening news for you now..."
 
 def smart_browser_open(command):
-    """
-    Intelligently open websites based on user command
-    - Restricts YouTube unless explicitly mentioned
-    - Opens relevant websites based on context
-    - Provides suggestions when appropriate
-    """
-    try:
-        from context_router import is_youtube_request, get_youtube_alternative
-        
-        cmd_lower = command.lower()
-        
-        # Extract the core command (what they want to do/search for)
-        search_query = cmd_lower.replace("open", "").replace("visit", "").replace("browse", "").replace("show me", "").replace("find", "").strip()
-        
-        # CHECK 1: Is YouTube explicitly mentioned?
-        if is_youtube_request(command):
-            print("[SMART_WEB] YouTube explicitly requested - opening YouTube")
-            url = f"https://www.youtube.com/results?search_query={search_query.replace(' ', '+')}"
-            webbrowser.open(url, new=1)
-            speak(f"Opening YouTube for {search_query}")
-            return
-        
-        # If they said "video" or similar but NOT "youtube" explicitly, use alternatives
-        if "video" in cmd_lower and not is_youtube_request(command):
-            print("[SMART_WEB] Video search (restricting from YouTube)")
-            alternatives = get_youtube_alternative(search_query)
-            speak(f"Searching for videos on alternative platforms")
-            smart_open_websites([alternatives])
-            return
-        
-        # CHECK 2: Are they asking for suggestions?
-        if any(word in cmd_lower for word in ["suggest", "ideas", "how to", "tips", "best way", "guide"]):
-            print("[SMART_WEB] Suggestion request")
-            suggestions = get_smart_suggestions(search_query)
-            speak(suggestions)
-            
-            # Open relevant websites based on purpose
-            purpose_info = understand_purpose(search_query)
-            if purpose_info["websites"]:
-                smart_open_websites(purpose_info["websites"][:3])
-            return
-        
-        # CHECK 3: Use smart purpose detection
-        print("[SMART_WEB] Analyzing purpose...")
-        purpose_info = understand_purpose(command)
-        
-        print(f"[SMART_WEB] Purpose: {purpose_info['purpose']}")
-        print(f"[SMART_WEB] Websites: {purpose_info['websites']}")
-        print(f"[SMART_WEB] Search: {purpose_info['search_term']}")
-        
-        # Open the suggested websites
-        if purpose_info["websites"]:
-            smart_open_websites(purpose_info["websites"][:4])  # Limit to 4 sites
-        else:
-            # If no websites detected, offer default search
-            if search_query:
-                google_url = f"https://www.google.com/search?q={search_query.replace(' ', '+')}"
-                webbrowser.open(google_url, new=1)
-                speak(f"Searching for {search_query}")
-            else:
-                speak("What would you like me to open?")
-                
-    except Exception as e:
-        print(f"[SMART_WEB ERROR] {e}")
-        try:
-            speak("Opening that for you now")
-
-            webbrowser.open("https://www.google.com", new=1)
-        except:
-            pass
+    """Open the one page the user means, and say which"""
+    site, address, search = _where(command)
+    if address and not (site and search):
+        recent.go(address if address.startswith("http") else "https://" + address)
+        speak(f"Opening {re.sub(r'^https?://(?:www[.])?|/.*$', '', address)}.")
+    elif search:
+        recent.search(search, site or recent.site() or "google")
+        speak(f"Searching {(site or recent.site() or 'google').title()} for {search}.")
+    elif site:
+        recent.go(pc.SITES.get(site, "https://www.google.com"), site)
+        speak(f"Opening {site.title()}.")
+    else:
+        speak("I'm not sure which page you mean. Tell me its name, or what to search for.")

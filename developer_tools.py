@@ -7,7 +7,9 @@ import re
 import subprocess
 from datetime import datetime
 
+import checker
 import clipboard
+import recent
 from ai import ask_ai
 from ai_features import OFFLINE, subject
 
@@ -32,21 +34,38 @@ def web_address(command):
 class DeveloperTools:
     def write_code(self, command):
         """Write the code, save it and open it in Notepad. It is never run."""
+        rules = "Reply with one or two short plain sentences on what it does and how to run it, then all of the code in ONE fenced code block that names its language."
         answer = ask_ai(f"The user asked: \"{command}\". Write complete, correct code for it, with short comments a student can follow. Python, unless "
-                        "they want another language. Reply with one or two short plain sentences on what it does and how to run it, then "
-                        "all of the code in ONE fenced code block that names its language.", 4000, hard=True)
+                        f"they want another language. {rules}", 4000, hard=True)
         if not answer:
             return OFFLINE
-        block = re.search(r"```([\w+#]*)[^\n]*\n(.*?)(?:```|\Z)", answer, re.S)
+        better, mistakes = checker.check(command, answer, keep=rules, size=4000)
+        block, checked = self._block(better), ""
+        if block and (wrong := checker.broken_code(block[1].lower(), block[2])):
+            print(f"[CHECK] {wrong}")
+            better = ask_ai(f"This code can't run. {wrong}. Correct it. {rules}\n\n{better}", 4000, hard=True) or better
+            block = self._block(better)
+            if not block or (wrong := checker.broken_code(block[1].lower(), block[2])):
+                checked = f" Careful: {wrong or 'it may be incomplete'}."
+        if not block:                                 # a correction without code: the first version was better
+            better, block = answer, self._block(answer)
         if not block:
             return answer
+        answer = better
+        if not checked and mistakes is not None:
+            checked = " Vera checked it."
         os.makedirs(CODE, exist_ok=True)
         slug = re.sub(r"\W+", "-", command.lower()).strip("-")[:40]
         path = os.path.join(CODE, f"{datetime.now():%Y%m%d_%H%M%S}_{slug}.{_ENDINGS.get(block[1].lower(), 'txt')}")
         with open(path, "w", encoding="utf-8") as f:
             f.write(block[2])
         subprocess.Popen(["notepad.exe", path])
-        return f"{answer[:block.start()].strip()} It's open in Notepad."
+        recent.opened(os.path.basename(path), path)
+        return f"{answer[:block.start()].strip()} It's open in Notepad.{checked}"
+
+    @staticmethod
+    def _block(answer):
+        return re.search(r"```([\w+#]*)[^\n]*\n(.*?)(?:```|\Z)", answer, re.S)
 
     def explain_code(self, command):
         code = subject(command, ["explain", "code", "snippet", "programming", "please"])

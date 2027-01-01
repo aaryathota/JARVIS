@@ -97,4 +97,5 @@ def test_youtube_and_google_searches(monkeypatch):
     for command in ("search youtube for cats", "youtube search cats", "search cats on youtube"):
         assert qc.handle(command, said.append) and opened[-1].endswith("search_query=cats") and "Best cats" in said[-1]
     assert qc.handle("play blinding lights on youtube", said.append) and opened[-1].endswith("watch?v=abc")
+    monkeypatch.setattr(qc.recent, "_site", ("", 0))                  # he had YouTube open until now
     assert qc.handle("search for cats", said.append) and opened[-1] == "https://www.google.com/search?q=cats"

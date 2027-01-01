@@ -277,12 +277,78 @@ def focus_app(name):
     hits = windows_of(app[0] if app else name)
     if not hits:
         return False
-    user32, hwnd = ctypes.windll.user32, ctypes.c_void_p(hits[0])
+    _to_front(hits[0])
+    return True
+
+
+def _to_front(hwnd):
+    """Returns whether that window really has the keyboard now"""
+    user32, hwnd = ctypes.windll.user32, ctypes.c_void_p(hwnd)
     if user32.IsIconic(hwnd):
         user32.ShowWindow(hwnd, 9)                                                 # restore
-    keys("alt")                                # Windows only allows a focus change after a key press
-    user32.SetForegroundWindow(hwnd)
+    user32.GetForegroundWindow.restype = ctypes.c_void_p
+    if user32.GetForegroundWindow() != hwnd.value:
+        keys("alt")                            # Windows only allows a focus change after a key press
+        user32.SetForegroundWindow(hwnd)
+        time.sleep(0.15)
+    return user32.GetForegroundWindow() == hwnd.value
+
+
+_BROWSERS = {"chrome", "msedge", "firefox", "opera", "brave", "comet", "vivaldi", "arc", "zen"}
+
+
+def _is_on(title, site):
+    """Is this browser title a page of that site? "(3) Lofi - YouTube - Google Chrome" """
+    return bool(re.search(rf"(?:^|[-–—|/:] )(?:\(\d+\) )?{re.escape(site)}(?:\.com)?(?: search)?(?= [-–—|/]|$|:)", re.sub(r"[\u200b-\u200f\ufeff]", "", title), re.I))
+
+
+def browser_tab(site):
+    """A browser window whose visible tab shows that site, or None"""
+    return next((hwnd for hwnd, title, process in _windows() if process in _BROWSERS and _is_on(title, site)), None)
+
+
+def site_in_front(sites):
+    """The first of these sites that the window in front shows, or '' """
+    front = next(iter(_windows()), None)
+    return next((s for s in sites if _is_on(front[1], s)), "") if front and front[2] in _BROWSERS else ""
+
+
+def navigate(hwnd, url):
+    """Go to a page in the tab that window shows. False if the window couldn't be brought to the front."""
+    if not _to_front(hwnd):
+        return False
+    keys("ctrl+l")
+    time.sleep(0.15)
+    type_text(url)
+    keys("delete")                             # drops what the address bar added by itself
+    keys("enter")
     return True
+
+
+def type_text(text):
+    """Type into whatever has the keyboard"""
+    class Key(ctypes.Structure):
+        _fields_ = [("vk", ctypes.c_ushort), ("scan", ctypes.c_ushort), ("flags", ctypes.c_ulong), ("time", ctypes.c_ulong),
+                    ("extra", ctypes.c_size_t)]
+
+    class Input(ctypes.Structure):
+        _fields_ = [("type", ctypes.c_ulong), ("key", Key), ("_size", ctypes.c_ulong * 2)]      # as large as Windows' own INPUT
+
+    data = text.replace("\n", "\r").encode("utf-16-le")
+    for i in range(0, len(data), 2):
+        scan = int.from_bytes(data[i:i + 2], "little")
+        both = (Input * 2)(Input(1, Key(0, scan, 4, 0, 0)), Input(1, Key(0, scan, 6, 0, 0)))
+        ctypes.windll.user32.SendInput(2, both, ctypes.sizeof(Input))
+        if i % 60 == 58:
+            time.sleep(0.01)
+
+
+def front_is_his():
+    """Does one of his own windows have the keyboard?"""
+    user32, pid = ctypes.windll.user32, ctypes.c_ulong()
+    user32.GetForegroundWindow.restype = ctypes.c_void_p
+    user32.GetWindowThreadProcessId(ctypes.c_void_p(user32.GetForegroundWindow()), ctypes.byref(pid))
+    return pid.value == os.getpid()
 
 
 def close_front_window():
@@ -300,10 +366,10 @@ def close_front_window():
 
 # ---------------------------------------------------------------- keys
 _VK = {"ctrl": 0x11, "alt": 0x12, "shift": 0x10, "win": 0x5B, "tab": 0x09, "left": 0x25, "up": 0x26,
-       "right": 0x27, "down": 0x28, "pgup": 0x21, "pgdn": 0x22, "home": 0x24, "end": 0x23, "f5": 0x74,
+       "right": 0x27, "down": 0x28, "pgup": 0x21, "pgdn": 0x22, "home": 0x24, "end": 0x23, "f5": 0x74, "enter": 0x0D, "delete": 0x2E,
        "f11": 0x7A, "plus": 0xBB, "minus": 0xBD, "mute": 0xAD, "voldown": 0xAE, "volup": 0xAF,
        "next": 0xB0, "prev": 0xB1, "playpause": 0xB3}
-_EXTENDED = {"win", "left", "up", "right", "down", "pgup", "pgdn", "home", "end", "mute", "voldown", "volup",
+_EXTENDED = {"win", "left", "up", "right", "down", "pgup", "pgdn", "home", "end", "delete", "mute", "voldown", "volup",
              "next", "prev", "playpause"}
 
 

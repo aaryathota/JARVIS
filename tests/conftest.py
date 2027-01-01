@@ -1,0 +1,18 @@
+"""For every test: nothing remembered from the test before, your real browser windows and history left alone, and no AI asked to check anything"""
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def fresh(monkeypatch, tmp_path):
+    import checker
+    import conversation_memory
+    import desktop_control as pc
+    import recent
+    monkeypatch.setattr(conversation_memory, "CONV_FILE", str(tmp_path / "talk.json"))
+    empty = conversation_memory.ConversationMemory()
+    monkeypatch.setattr(conversation_memory, "get_memory", lambda: empty)
+    monkeypatch.setattr(pc, "browser_tab", lambda site: None)
+    monkeypatch.setattr(pc, "site_in_front", lambda sites: "")
+    monkeypatch.setattr(checker, "_problems", lambda *a, **k: None)
+    for name, value in {"_site": ("", 0.0), "results": [], "last_open": None, "last_command": ("", "")}.items():
+        monkeypatch.setattr(recent, name, value)
