@@ -1,6 +1,5 @@
 import pyttsx3
 import threading
-import time
 import sys
 
 # Global engine lock - ensures only one speech at a time

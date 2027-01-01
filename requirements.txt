@@ -4,16 +4,14 @@
 
 # Core voice & speech
 SpeechRecognition>=3.10.0
+PyAudio>=0.2.14          # microphone access for SpeechRecognition
 pyttsx3>=2.90
-sounddevice>=0.4.5
-scipy>=1.11.0
 keyboard>=0.13.5
 win10toast>=0.9; sys_platform == "win32"
 
 # Web & APIs
 requests>=2.31.0
 flask>=3.0
-beautifulsoup4>=4.12
 
 # AI / LLM (Groq: chat, intent routing, captions, Whisper transcription)
 groq>=1.0.0
@@ -22,23 +20,20 @@ groq>=1.0.0
 yt-dlp>=2026.8.19
 imageio-ffmpeg>=0.5
 Pillow>=10.0.0
-opencv-python>=4.9
-numpy>=1.26
 faster-whisper>=1.2.1     # local caption fallback when Groq is unavailable
 
 # Social media & Google
 spotipy>=2.26.0
 google-auth-oauthlib>=1.1.0
-google-auth-httplib2>=0.2.0
 google-api-python-client>=2.100.0
 
 # Assistant features
-dateparser>=1.2
-python-dateutil>=2.8
-pyautogui>=0.9.54
 psutil>=5.9.6
 python-dotenv>=1.0.0
 pytz>=2023.3
+pyperclip>=1.8          # "explain this code", "translate this"
+opencv-python>=4.8      # QR codes
+black>=24.0             # "format this code"
 
 # Tests
 pytest>=8.0

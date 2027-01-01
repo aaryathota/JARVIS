@@ -108,14 +108,6 @@ def init_db(path: str | None = None) -> str:
     return db_path
 
 
-def source_seen(video_id: str, path: str | None = None) -> bool:
-    init_db(path)
-    with connect(path) as connection:
-        return connection.execute(
-            "SELECT 1 FROM sources WHERE video_id = ?", (video_id,)
-        ).fetchone() is not None
-
-
 def save_source(source: dict, path: str | None = None) -> None:
     init_db(path)
     with connect(path) as connection:
@@ -172,14 +164,6 @@ def save_clip(source_video_id: str, start: float, end: float, hook_text: str = "
             (source_video_id, start, end),
         ).fetchone()
         return int(row["id"]) if row else None
-
-
-def queued_uploads(path: str | None = None) -> list[sqlite3.Row]:
-    init_db(path)
-    with connect(path) as connection:
-        return connection.execute(
-            "SELECT * FROM uploads WHERE status = 'queued' ORDER BY publish_time"
-        ).fetchall()
 
 
 def _quota_day() -> str:

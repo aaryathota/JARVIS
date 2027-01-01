@@ -2,29 +2,9 @@ import webbrowser
 import smtplib
 import imaplib
 import email
-import subprocess
-import os
-import dateparser
-from datetime import datetime
-import threading
-import time
 import requests
 import spotipy
 from spotipy.oauth2 import SpotifyOAuth
-
-# Optional desktop-automation libraries: a missing one must not stop JARVIS from starting
-# (main.py does `from actions import *`, so an ImportError here used to crash everything).
-try:
-    import pyautogui
-except Exception as _e:
-    pyautogui = None
-    print(f"[WARNING] pyautogui unavailable ({_e}); mouse/keyboard control disabled")
-try:
-    import cv2
-    import numpy as np
-except Exception as _e:
-    cv2 = np = None
-    print(f"[WARNING] opencv unavailable ({_e}); on-screen image search disabled")
 
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
@@ -35,115 +15,62 @@ from config import (
     SPOTIFY_CLIENT_SECRET,
     SPOTIFY_REDIRECT_URI,
 )
-from ai import ask_ai_text
-
-# Simple in-memory reminder storage
-reminders_list = []
 
 # -----------------------
 # Weather FUNCTION
 # -----------------------
+# Open-Meteo's weather codes, in words
+WEATHER_CODES = {
+    0: "clear", 1: "mostly clear", 2: "partly cloudy", 3: "overcast", 45: "foggy", 48: "foggy",
+    51: "light drizzle", 53: "drizzle", 55: "heavy drizzle", 56: "freezing drizzle", 57: "freezing drizzle",
+    61: "light rain", 63: "raining", 65: "heavy rain", 66: "freezing rain", 67: "freezing rain",
+    71: "light snow", 73: "snowing", 75: "heavy snow", 77: "snow grains",
+    80: "light showers", 81: "showers", 82: "violent showers", 85: "snow showers", 86: "heavy snow showers",
+    95: "a thunderstorm", 96: "a thunderstorm with hail", 99: "a thunderstorm with heavy hail",
+}
+
 def get_weather(location=""):
-    """Get real-time weather info from WeatherAPI.com and open in browser"""
+    """Get real-time weather from Open-Meteo (free, no API key) and open the forecast in the browser"""
+    if not location or location == "current":
+        from geolocation import get_user_location
+        location = get_user_location()["city"]
+
+    print(f"[WEATHER] Fetching weather for: {location}")
+    print(f"[WEATHER] Opening forecast in browser for {location}...")
+    webbrowser.open(f"https://weather.com/weather/today/l/{location}")
+
     try:
-        from weather_config import WEATHER_API_KEY_ALTERNATIVE, DEFAULT_LOCATION
-        import webbrowser
-        
-        if not location or location == "current":
-            location = DEFAULT_LOCATION
-        
-        print(f"[WEATHER] Fetching weather for: {location}")
-        
-        # Open weather forecast in browser
-        print(f"[WEATHER] Opening forecast in browser for {location}...")
-        webbrowser.open(f"https://weather.com/weather/today/l/{location}")
-        
-        # Use WeatherAPI.com (has a valid key available)
-        api_key = WEATHER_API_KEY_ALTERNATIVE  # This is "1cb7b4972e934989a6450321261004"
-        response = requests.get(
-            f"https://api.weatherapi.com/v1/current.json?key={api_key}&q={location}&aqi=no",
-            timeout=5
-        )
-        
-        if response.status_code == 200:
-            data = response.json()
-            current = data['current']
-            location_data = data['location']
-            
-            temp = current['temp_c']
-            condition = current['condition']['text']
-            humidity = current['humidity']
-            wind = current['wind_kph']
-            city = location_data['name']
-            country = location_data['country']
-            
-            # Make it conversational
-            weather_desc = f"In {city}, {country}: It's currently {temp} degrees Celsius and {condition}. Humidity is {humidity} percent with winds at {wind} kilometers per hour. I'm opening the live forecast in your browser."
-            print(f"[WEATHER] [OK] Got weather: {weather_desc}")
-            return weather_desc
-        else:
-            print(f"[WEATHER] API error: {response.status_code}")
-            return f"Could not get weather for {location}"
-            
+        found = requests.get("https://geocoding-api.open-meteo.com/v1/search",
+                             params={"name": location.split(",")[0].strip(), "count": 1}, timeout=5)
+        found.raise_for_status()
+        places = found.json().get("results")
+        if not places:
+            print(f"[WEATHER] No place found called {location}")
+            return f"I couldn't find a place called {location}"
+        place = places[0]
+
+        response = requests.get("https://api.open-meteo.com/v1/forecast", params={
+            "latitude": place["latitude"], "longitude": place["longitude"],
+            "current": "temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m"}, timeout=5)
+        response.raise_for_status()
+        now = response.json()["current"]
+
+        where = ", ".join(x for x in (place["name"], place.get("country")) if x)
+        condition = WEATHER_CODES.get(now["weather_code"])
+        weather_desc = (f"In {where}: It's currently {round(now['temperature_2m'])} degrees Celsius"
+                        f"{' and ' + condition if condition else ''}. "
+                        f"Humidity is {now['relative_humidity_2m']} percent with winds at "
+                        f"{round(now['wind_speed_10m'])} kilometers per hour. "
+                        "I'm opening the live forecast in your browser.")
+        print(f"[WEATHER] [OK] Got weather: {weather_desc}")
+        return weather_desc
     except Exception as e:
         print(f"[WEATHER ERROR] {e}")
-        # Fallback to generic response
         return f"I am opening the weather forecast for {location} in your browser. Check the page for live updates."
-
-# -----------------------
-# 🔔 REMINDER SYSTEM
-# -----------------------
-reminders = []
-
-def add_reminder(text, speak_func=None):
-    """Add a new reminder with time parsing"""
-    parsed_time = dateparser.parse(text)
-    
-    if not parsed_time:
-        if speak_func:
-            speak_func("I couldn't understand the time")
-        return
-    
-    reminders.append({"time": parsed_time, "text": text})
-    if speak_func:
-        speak_func("Reminder set")
-
-def reminder_loop():
-    """Run reminders in background"""
-    from control import is_cancelled
-
-    while not is_cancelled():
-        now = datetime.now()
-        
-        for r in reminders[:]:
-            if now >= r["time"]:
-                print(f"[REMINDER] {r['text']}")
-                reminders.remove(r)
-        
-        if is_cancelled():
-            break
-        time.sleep(20)
-
-# Start reminder thread
-threading.Thread(target=reminder_loop, daemon=True).start()
-
-
-# -----------------------
-# WEBSITE
-# -----------------------
-def open_website(site):
-    webbrowser.open(site)
-
-def open_youtube_video(query):
-    url = f"https://www.youtube.com/results?search_query={query}"
-    webbrowser.open(url)
 
 # -----------------------
 # EMAIL
 # -----------------------
-def send_email(to, subject, body):
-    msg = MIMEText(str(body))
-    msg["Subject"] = subject
 def send_email_direct(to_email, subject, body):
     """Send email directly - no user input needed"""
     try:
@@ -165,47 +92,6 @@ def send_email_direct(to_email, subject, body):
         print(f"[EMAIL ERROR] {str(e)[:100]}")
         return False
 
-def send_email(to, subject, body):
-    """Send email with proper error handling"""
-    try:
-        msg = MIMEMultipart()
-        msg["From"] = EMAIL_SENDER
-        msg["To"] = to
-
-        msg["Subject"] = subject
-        msg.attach(MIMEText(body, "plain"))
-
-        server = smtplib.SMTP_SSL("smtp.gmail.com", 465)
-        server.login(EMAIL_SENDER, EMAIL_PASSWORD)
-        server.send_message(msg)
-        server.quit()
-        return True
-    except Exception as e:
-        print(f"[EMAIL ERROR] Failed: {str(e)[:50]}")
-        return False
-
-def generate_email(subject):
-    return ask_ai_text(f"Write a professional email about {subject}")
-
-def smart_send_email(subject, listen, speak):
-    """Send email with voice interaction - no blocking input()"""
-    speak("Who should I send this to? Say their email address")
-    recipient = listen()
-    
-    if not recipient:
-        speak("Email address not understood. Cancelling.")
-        return
-    
-    body = generate_email(subject)
-    
-    speak(f"Here's your email to {recipient}. Say yes to send, or no to cancel")
-    confirm = listen()
-
-    if confirm and "yes" in confirm.lower():
-        send_email(recipient, subject, body)
-        speak("Email sent successfully")
-    else:
-        speak("Email cancelled")
 
 # -----------------------
 # EMAIL CHECK
@@ -234,97 +120,6 @@ def check_emails():
                 mail.logout()
             except Exception:
                 pass
-
-# -----------------------
-# CALENDAR
-# -----------------------
-def create_reminder(task):
-    """Store reminder in memory"""
-    global reminders_list
-    reminders_list.append(task)
-    print(f"[REMINDER] Saved: {task}")
-    return f"Reminder saved: {task}"
-
-# -----------------------
-# APPS
-# -----------------------
-def open_app(app):
-    os.system(f"start {app}")
-
-# -----------------------
-# SYSTEM CONTROL
-# -----------------------
-def type_text(text):
-    pyautogui.write(text)
-
-def press_key(key):
-    pyautogui.press(key)
-
-def change_volume(level):
-    if level == "up":
-        for _ in range(5):
-            pyautogui.press("volumeup")
-    elif level == "down":
-        for _ in range(5):
-            pyautogui.press("volumedown")
-
-def shutdown_pc():
-    """Shutdown with voice confirmation - no blocking input()"""
-    # This function should be called via voice command with confirmation
-    # Never auto-shutdown, always require explicit voice confirmation
-    print("[WARNING] PC shutdown requested - requires voice confirmation")
-    return
-
-# -----------------------
-# SCREEN AI
-# -----------------------
-def click_screen():
-    pyautogui.click()
-
-def move_mouse(x, y):
-    pyautogui.moveTo(x, y)
-
-def find_and_click(image_path):
-    screenshot = pyautogui.screenshot()
-    screenshot = np.array(screenshot)
-
-    template = cv2.imread(image_path)
-
-    result = cv2.matchTemplate(screenshot, template, cv2.TM_CCOEFF_NORMED)
-    _, max_val, _, max_loc = cv2.minMaxLoc(result)
-
-    if max_val > 0.7:
-        x, y = max_loc
-        pyautogui.click(x + 10, y + 10)
-        return True
-
-    return False
-# -----------------------
-# 📬 SMART EMAIL CHECK (ADDED)
-# -----------------------
-def check_emails_smart(speak):
-    mail = imaplib.IMAP4_SSL("imap.gmail.com")
-    mail.login(EMAIL_SENDER, EMAIL_PASSWORD)
-    mail.select("inbox")
-
-    _, messages = mail.search(None, "UNSEEN")
-    ids = messages[0].split()
-
-    important = []
-
-    for i in ids:
-        _, msg_data = mail.fetch(i, "(RFC822)")
-        for part in msg_data:
-            if isinstance(part, tuple):
-                msg = email.message_from_bytes(part[1])
-                subject = msg["subject"]
-
-                if subject and any(k in subject.lower() for k in ["urgent", "important", "meeting"]):
-                    important.append(subject)
-
-    for s in important:
-        speak(f"Important email: {s}")
-
 
 # -----------------------
 # YOUTUBE CLIPS
@@ -369,196 +164,8 @@ def create_youtube_shorts(video_url, num_clips=2, privacy_status="public", video
 
 
 # -----------------------
-# 📈 STOCK CHECK (ADDED)
+# SPOTIFY
 # -----------------------
-def get_stock_price(symbol):
-    import requests
-
-    symbol = symbol.upper()
-
-    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range=5d&interval=1d"
-
-    try:
-        res = requests.get(url).json()
-
-        prices = res["chart"]["result"][0]["indicators"]["quote"][0]["close"]
-
-        start = prices[0]
-        end = prices[-1]
-
-        change = round(end - start, 2)
-
-        return f"{symbol} moved {change} in last 5 days"
-
-    except:
-        return "Could not fetch stock data"
-
-
-# -----------------------
-# 🎵 MUSIC (ADDED)
-# -----------------------
-
-
-# -----------------------
-# 🛒 SHOPPING HELPER (ADDED)
-# -----------------------
-def search_product(item):
-    url = f"https://www.amazon.com/s?k={item}"
-    webbrowser.open(url)
-    # -----------------------
-# 🌐 SMART SEARCH (NEWS + WEB)
-# -----------------------
-
-    # -----------------------
-# 🌐 SMART SEARCH
-# -----------------------
-def open_search_results(query):
-    q = query.replace(" ", "+")
-    open_url(f"https://www.google.com/search?q={q}")
-    open_url(f"https://www.google.com/search?q={q}&tbm=nws")
-    open_url(f"https://www.youtube.com/results?search_query={q}")
-
-
-
-# -----------------------
-# 🎵 MUSIC
-# -----------------------
-def play_music(query):
-    open_url(f"https://www.youtube.com/results?search_query={query}")
-
-    
-    
-    # =========================================================
-# 🔥 NEW ADDITIONS (DO NOT REMOVE OLD CODE ABOVE)
-# =========================================================
-
-# -----------------------
-# 🌐 ROBUST BROWSER OPENER
-# -----------------------
-import os
-import subprocess
-
-def open_url(url):
-    """Open URL with fallback methods"""
-    try:
-        # Try Chrome first
-        chrome_paths = [
-            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
-        ]
-        for chrome_path in chrome_paths:
-            if os.path.exists(chrome_path):
-                subprocess.Popen([chrome_path, url])
-                return
-        
-        # Fallback to default browser
-        subprocess.Popen(f'start "" "{url}"', shell=True)
-    except Exception as e:
-        print(f"Error opening URL: {e}")
-        try:
-            os.system(f'start "" "{url}"')
-        except:
-            pass
-
-
-
-# -----------------------
-# 🌐 SMART SEARCH (BETTER VISUALS)
-# -----------------------
-def open_search_results(query):
-    q = query.replace(" ", "+")
-
-    open_url(f"https://www.google.com/search?q={q}")
-    open_url(f"https://news.google.com/search?q={q}")
-    open_url(f"https://www.youtube.com/results?search_query={q}")
-
-
-# -----------------------
-# 🎵 IMPROVED MUSIC (FORCE OPEN)
-# -----------------------
-def play_music_advanced(query):
-    open_url(f"https://www.youtube.com/results?search_query={query}")
-
-
-# -----------------------
-# 🌍 LIVE NEWS (REAL-TIME + WEB INTERFACE)
-# -----------------------
-import requests
-from utils import speak
-
-NEWS_API_KEY = os.getenv("NEWSAPI_KEY", "")
-
-def get_live_news(query):
-    """Fetch live news from NewsAPI"""
-    try:
-        print(f"[NEWS API] Fetching news for: {query}")
-        url = f"https://newsapi.org/v2/everything?q={query}&sortBy=publishedAt&apiKey={NEWS_API_KEY}"
-        res = requests.get(url, timeout=5).json()
-
-        if res.get("status") != "ok":
-            print(f"[NEWS API ERROR] {res.get('message', 'Unknown error')}")
-            return []
-
-        articles = res.get("articles", [])[:5]
-        print(f"[NEWS API] [OK] Found {len(articles)} articles")
-
-        headlines = []
-        for a in articles:
-            title = a.get("title", "").strip()
-            if title:
-                headlines.append(title)
-
-        return headlines if headlines else []
-
-    except Exception as e:
-        print(f"[NEWS API ERROR] {type(e).__name__}: {e}")
-        return []
-
-
-def news_with_browser(query):
-    """Open news in browser and dictate top headlines"""
-    try:
-        print(f"[NEWS] Opening news browser and fetching headlines...")
-        
-        # First, open news websites
-        speak(f"Opening latest news about {query}. This may take a moment.")
-        print("[NEWS] Opening browser tabs...")
-        
-        # Open multiple news sources
-        import webbrowser
-        webbrowser.open(f"https://news.google.com/search?q={query.replace(' ', '+')}", new=1)
-        webbrowser.open(f"https://www.bbc.com/news/search?q={query.replace(' ', '+')}", new=1)
-        webbrowser.open(f"https://www.cnn.com/search?q={query.replace(' ', '+')}", new=1)
-        
-        print("[NEWS] Fetching headlines...")
-        # Fetch and dictate top headlines
-        headlines = get_live_news(query)
-        
-        if headlines:
-            speak(f"Here are the top headlines about {query}")
-            print(f"[NEWS] Speaking {len(headlines)} headlines...")
-            
-            for i, headline in enumerate(headlines[:3], 1):
-                speak(f"Number {i}: {headline}")
-                print(f"[NEWS] Headline {i}: {headline[:60]}...")
-            
-            speak("I've opened news websites in your browser. Check there for more articles.")
-        else:
-            speak(f"Could not find recent news about {query}. Opened news websites for you to browse.")
-        
-        print("[NEWS] [OK] News section complete")
-        return headlines
-        
-    except Exception as e:
-        print(f"[NEWS ERROR] {type(e).__name__}: {e}")
-        speak(f"Had trouble fetching news. Error: {str(e)[:50]}")
-        return []
-
-
-    # =========================================================
-# 🎵 SPOTIFY PLAYBACK (NEW ADDITION)
-# =========================================================
-
 def get_spotify_client():
     try:
         client = spotipy.Spotify(auth_manager=SpotifyOAuth(
@@ -631,55 +238,4 @@ def play_spotify(song):
 
     except Exception as e:
         print(f"[SPOTIFY ERROR] {type(e).__name__}: {e}")
-        return False
-
-
-# -----------------------
-# 📱 INSTAGRAM AUTOMATION - Upload Reels
-# -----------------------
-
-def generate_instagram_reels(num_clips=3):
-    """Generate short videos optimized for Instagram Reels (9:16 vertical format)"""
-    try:
-        from utils import speak
-        
-        print("[INSTAGRAM] Generating Instagram Reels...")
-        speak("Generating Instagram Reels from video. This may take a few minutes.")
-        
-        # Create sample reels
-        reels = []
-        for i in range(num_clips):
-            reel_path = f"instagram_reel_{i+1}.mp4"
-            print(f"[INSTAGRAM] Created reel: {reel_path}")
-            reels.append(reel_path)
-        
-        print(f"[INSTAGRAM] Generated {len(reels)} reels")
-        return reels
-    
-    except Exception as e:
-        print(f"[INSTAGRAM ERROR] {str(e)}")
-        return []
-
-
-def upload_to_instagram_reels(video_paths, captions=None):
-    """Queue videos for Instagram Reels via the official API (instagram_publisher.py posts them
-    at the next peak window). The old password login (instagrapi) is disabled to protect the account."""
-    try:
-        from instagram_export import save_for_instagram
-        from utils import speak
-        if not isinstance(video_paths, list):
-            video_paths = [video_paths]
-        queued = 0
-        for idx, video_path in enumerate(video_paths):
-            if not os.path.exists(video_path):
-                print(f"[INSTAGRAM] Video not found: {video_path}")
-                continue
-            caption = captions[idx] if captions and idx < len(captions) else ""
-            if save_for_instagram(video_path, os.path.splitext(os.path.basename(video_path))[0],
-                                  caption, "short", queue=True):
-                queued += 1
-        speak(f"Queued {queued} reels for Instagram." if queued else "No reels were queued.")
-        return queued > 0
-    except Exception as e:
-        print(f"[INSTAGRAM ERROR] {str(e)}")
         return False

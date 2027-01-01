@@ -1,0 +1,22 @@
+{
+ "|put a short up on youtube": {
+  "intent": "youtube_shorts",
+  "target": "",
+  "confidence": 0.95,
+  "open_browser": false,
+  "video_format": "short",
+  "quick_reply": "",
+  "source": "ai",
+  "seconds": 4.55
+ },
+ "|make this into a long horizontal video": {
+  "intent": "youtube_shorts",
+  "target": "",
+  "confidence": 0.95,
+  "open_browser": false,
+  "video_format": "video",
+  "quick_reply": "",
+  "source": "ai",
+  "seconds": 0.51
+ }
+}

@@ -5,11 +5,7 @@ Tracks patterns, preferences, and personality traits
 """
 
 import sqlite3
-import json
-import os
-from datetime import datetime, timedelta
-from collections import defaultdict, Counter
-import threading
+from datetime import datetime
 import time
 
 class PersonalMLLearner:
@@ -240,160 +236,7 @@ class PersonalMLLearner:
             conn.close()
         
         self._safe_db_operation(operation, operation_name="log_website")
-    
-    def log_response_preference(self, format_type, user_satisfaction=0.5):
-        """Learn which response formats user prefers"""
-        def operation():
-            conn = sqlite3.connect(self.db_path)
-            conn.execute("PRAGMA busy_timeout=2000")
-            cursor = conn.cursor()
-            
-            cursor.execute('''
-                INSERT OR IGNORE INTO response_preferences (format_type, preference_score)
-                VALUES (?, ?)
-            ''', (format_type, user_satisfaction))
-            
-            # Exponential smoothing: new_score = 0.7 * old_score + 0.3 * new_score
-            cursor.execute('''
-                UPDATE response_preferences 
-                SET preference_score = preference_score * 0.7 + ? * 0.3,
-                    usage_count = usage_count + 1
-                WHERE format_type = ?
-            ''', (user_satisfaction, format_type))
-            
-            conn.commit()
-            conn.close()
-        
-        self._safe_db_operation(operation, operation_name="log_response_pref")
-    
-    def save_email_preset(self, recipient, preset_name, subject, body, tone="professional"):
-        """Save user's email presets for quick sending"""
-        def operation():
-            conn = sqlite3.connect(self.db_path)
-            conn.execute("PRAGMA busy_timeout=2000")
-            cursor = conn.cursor()
-            
-            cursor.execute('''
-                INSERT OR REPLACE INTO email_presets 
-                (recipient, preset_name, subject_template, body_template, tone)
-                VALUES (?, ?, ?, ?, ?)
-            ''', (recipient, preset_name, subject, body, tone))
-            
-            conn.commit()
-            conn.close()
-        
-        self._safe_db_operation(operation, operation_name="save_email")
-        # Print only on success, silently fail on lock
-        return True
-    
-    def get_email_preset(self, recipient=None, preset_name=None):
-        """Retrieve saved email presets"""
-        try:
-            conn = sqlite3.connect(self.db_path)
-            cursor = conn.cursor()
-            
-            if preset_name:
-                cursor.execute('''
-                    SELECT subject_template, body_template, tone 
-                    FROM email_presets 
-                    WHERE preset_name = ?
-                ''', (preset_name,))
-            elif recipient:
-                cursor.execute('''
-                    SELECT preset_name, subject_template, body_template, tone 
-                    FROM email_presets 
-                    WHERE recipient = ?
-                ''', (recipient,))
-            
-            result = cursor.fetchall()
-            conn.close()
-            return result
-        except Exception as e:
-            print(f"[ML] Error retrieving email preset: {e}")
-            return []
-    
-    def get_preferred_response_format(self):
-        """Get user's preferred response format (list, summary, detailed, brief)"""
-        try:
-            conn = sqlite3.connect(self.db_path)
-            cursor = conn.cursor()
-            
-            cursor.execute('''
-                SELECT format_type, preference_score 
-                FROM response_preferences 
-                ORDER BY preference_score DESC 
-                LIMIT 1
-            ''')
-            
-            result = cursor.fetchone()
-            conn.close()
-            
-            if result:
-                return result[0], result[1]  # format_type, score
-            else:
-                return "summary", 0.5  # Default
-        except Exception as e:
-            print(f"[ML] Error getting response format: {e}")
-            return "summary", 0.5
-    
-    def get_preferred_mode(self):
-        """Get user's most-used mode"""
-        try:
-            conn = sqlite3.connect(self.db_path)
-            cursor = conn.cursor()
-            
-            cursor.execute('''
-                SELECT mode, usage_count 
-                FROM mode_preferences 
-                ORDER BY usage_count DESC 
-                LIMIT 1
-            ''')
-            
-            result = cursor.fetchone()
-            conn.close()
-            
-            if result:
-                return result[0], result[1]  # mode, usage_count
-            else:
-                return None, 0
-        except Exception as e:
-            print(f"[ML] Error getting preferred mode: {e}")
-            return None, 0
-    
-    def get_favorite_websites(self, limit=5):
-        """Get most frequently used websites"""
-        try:
-            conn = sqlite3.connect(self.db_path)
-            cursor = conn.cursor()
-            
-            cursor.execute('''
-                SELECT website, open_count, preferred_mode 
-                FROM website_preferences 
-                ORDER BY open_count DESC 
-                LIMIT ?
-            ''', (limit,))
-            
-            results = cursor.fetchall()
-            conn.close()
-            return results
-        except Exception as e:
-            print(f"[ML] Error getting favorite websites: {e}")
-            return []
-    def _update_personality_traits(self, command, category):
-        """Analyze command and update personality traits - DEPRECATED: Inlined in log_command"""
-        # This method is kept for backward compatibility but not used
-        pass
-    
-    def _update_mode_preference(self, mode_used):
-        """Update mode usage statistics - DEPRECATED: Inlined in log_command"""
-        # This method is kept for backward compatibility but not used
-        pass
-    
-    def _update_daily_patterns(self, command_type):
-        """Track when user typically uses commands - DEPRECATED: Inlined in log_command"""
-        # This method is kept for backward compatibility but not used
-        pass
-    
+
     def load_personality(self):
         """Load personality traits into memory for quick access"""
         try:
@@ -523,26 +366,6 @@ class PersonalMLLearner:
                 return greetings[trait]
         
         return f"{time_greeting}! I'm getting to know you better."
-    
-    def get_should_automate(self, command_type):
-        """Determine if this command should be automated based on frequency"""
-        try:
-            conn = sqlite3.connect(self.db_path)
-            cursor = conn.cursor()
-            
-            cursor.execute('''
-                SELECT COUNT(*) FROM command_history 
-                WHERE category = ? AND timestamp > datetime('now', '-7 days')
-            ''', (command_type,))
-            
-            recent_count = cursor.fetchone()[0]
-            conn.close()
-            
-            # If done 3+ times in last week, offer automation
-            return recent_count >= 3
-        except Exception as e:
-            print(f"[ML] Error checking automation: {e}")
-            return False
 
 
 # Create global learner instance

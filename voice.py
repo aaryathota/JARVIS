@@ -1,9 +1,4 @@
-import sounddevice as sd
-import scipy.io.wavfile as wavfile
 import speech_recognition as sr
-import threading
-import os
-import signal
 import time
 
 # ---- MUTE: press this key (any window) to stop / resume listening.  Needs: pip install keyboard
@@ -28,56 +23,15 @@ LISTENING_ACTIVE = True
 mic = None
 recognizer = None
 _calibrated = 0
-STOP_RECORDING = False
 
 def stop_listening():
-    """NUCLEAR OPTION - Stop ALL audio recording"""
-    global LISTENING_ACTIVE, mic, recognizer, STOP_RECORDING
+    """Make listen() return immediately from now on"""
+    global LISTENING_ACTIVE
     LISTENING_ACTIVE = False
-    STOP_RECORDING = True
-    
-    print("[VOICE] Closing audio devices...")
-    
-    # 1. Shut down sounddevice recording
-    try:
-        sd.stop()
-    except:
-        pass
-    
-    try:
-        sd.terminate()
-    except:
-        pass
-    
-    try:
-        sd.close()
-    except:
-        pass
-    
-    # 2. Close microphone device
-    try:
-        if mic is not None:
-            try:
-                mic.close()
-            except:
-                pass
-            mic = None
-    except:
-        pass
-    
-    # 3. Clear recognizer
-    try:
-        recognizer = None
-    except:
-        pass
-    
-    print("[VOICE] Audio devices closed")
+
 
 def listen():
-    global LISTENING_ACTIVE, mic, recognizer, STOP_RECORDING
-    
-    # RESET the stop flag at start of listening - THIS IS CRITICAL FOR CONTINUOUS LISTENING
-    STOP_RECORDING = False
+    global LISTENING_ACTIVE, mic, recognizer
     
     # Don't listen if stopped
     if not LISTENING_ACTIVE:
@@ -130,7 +84,6 @@ def listen():
     
     except KeyboardInterrupt:
         LISTENING_ACTIVE = False
-        STOP_RECORDING = True
         return ""
 
     except Exception as e:

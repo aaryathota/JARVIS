@@ -5,9 +5,10 @@ Handles basic AI operations and decision making with context awareness
 
 import json
 import os
+import re
 from groq import Groq
 from dotenv import load_dotenv
-from conversation_memory import get_memory, add_to_memory, get_context_for_query
+from conversation_memory import add_to_memory, get_context_for_query
 
 load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
 
@@ -23,9 +24,10 @@ def _wants_detail(prompt):
     lowered = prompt.lower()
     return any(phrase in lowered for phrase in DETAIL_PHRASES)
 
-def ask_ai_text(prompt, max_tokens=None, use_context=True):
-    """Query Groq API for text responses with optional context"""
-    try:
+def _get_client():
+    """One shared connection (faster than a new one per question), or None if there is no key"""
+    global _client
+    if _client is None:
         # Prefer the ignored .env file; keep credentials.json as a legacy fallback.
         groq_key = os.getenv("GROQ_API_KEY", "").strip()
         if not groq_key:
@@ -34,9 +36,48 @@ def ask_ai_text(prompt, max_tokens=None, use_context=True):
                     groq_key = json.load(f).get('groq_api_key', '').strip()
             except FileNotFoundError:
                 pass
-        
-        if not groq_key or groq_key.strip() == '':
+        if not groq_key:
             print("[GROQ] ERROR: No GROQ_API_KEY found in .env or credentials.json")
+            return None
+        _client = Groq(api_key=groq_key)
+    return _client
+
+
+def ask_groq(content, max_tokens=500, model="openai/gpt-oss-120b"):
+    """Send exactly `content` (text, or text and a picture) and return the answer, or None.
+    Unlike ask_ai_text it adds no JARVIS persona or past conversation, and remembers nothing."""
+    try:
+        client = _get_client()
+        if client is None:
+            return None
+        effort = {"extra_body": {"reasoning_effort": "low"}} if "gpt-oss" in model else {}
+        response = client.chat.completions.create(
+            model=model, messages=[{"role": "user", "content": content}], max_tokens=max_tokens, **effort)
+        answer = re.sub(r"<think>.*?(?:</think>|$)", "", response.choices[0].message.content or "", flags=re.S)
+        return answer.strip() or None
+    except Exception as e:
+        print(f"[GROQ] ERROR: {type(e).__name__}: {str(e)[:200]}")
+        return None
+
+
+def vision_model():
+    """A Groq model that can see pictures (their names change, so ask which there are)"""
+    try:
+        client = _get_client()
+        for model in client.models.list().data if client else []:
+            if "image" in (getattr(model, "input_modalities", None) or []):
+                return model.id
+        print("[GROQ] No model that accepts pictures is available")
+    except Exception as e:
+        print(f"[GROQ] ERROR: {type(e).__name__}: {str(e)[:200]}")
+    return None
+
+
+def ask_ai_text(prompt, max_tokens=None, use_context=True):
+    """Query Groq API for text responses with optional context"""
+    try:
+        client = _get_client()
+        if client is None:
             return None
         
         # Add conversation context if enabled
@@ -62,10 +103,6 @@ def ask_ai_text(prompt, max_tokens=None, use_context=True):
         token_limit = max_tokens or (900 if detailed else 260)
         
         # Call Groq API
-        global _client
-        if _client is None:          # one shared connection is faster than a new one per question
-            _client = Groq(api_key=groq_key)
-        client = _client
         response = client.chat.completions.create(
             model="openai/gpt-oss-120b",
             extra_body={"reasoning_effort": "low"},
@@ -105,23 +142,6 @@ Provide a helpful response that considers pros and cons."""
     result = ask_ai_text(prompt, use_context=True)
     return result if result else "I need more information to help you decide."
 
-def parse_intent(command):
-    """Parse user command to determine intent"""
-    keywords = {
-        'weather': ['weather', 'temperature', 'forecast'],
-        'time': ['time', 'what time', 'current time'],
-        'reminder': ['remind', 'remember', 'set reminder'],
-        'website': ['create website', 'build website', 'website'],
-        'youtube': ['youtube', 'shorts', 'video'],
-        'instagram': ['instagram', 'insta', 'reels'],
-    }
-    
-    cmd_lower = command.lower()
-    for intent, words in keywords.items():
-        if any(word in cmd_lower for word in words):
-            return intent
-    
-    return 'general'
 
 def is_casual_query(command):
     """Check if command is casual conversation or question"""

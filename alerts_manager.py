@@ -13,7 +13,6 @@ ALERTS_FILE = "custom_alerts.json"
 class AlertsManager:
     def __init__(self):
         self.alerts = self.load_alerts()
-        self.active_alerts = []
         self.speak_function = None
     
     def load_alerts(self):
@@ -69,18 +68,7 @@ class AlertsManager:
         self.alerts = [a for a in self.alerts if a['id'] != alert_id]
         self.save_alerts()
         return True
-    
-    def snooze_alert(self, alert_id, minutes=10):
-        """Snooze an alert"""
-        for alert in self.alerts:
-            if alert['id'] == alert_id:
-                new_trigger = (datetime.now() + timedelta(minutes=minutes)).strftime('%Y-%m-%d %H:%M:%S')
-                alert['trigger_time'] = new_trigger
-                alert['status'] = 'snoozed'
-                self.save_alerts()
-                return True
-        return False
-    
+
     def list_alerts(self):
         """List all active alerts"""
         if not self.alerts:
@@ -143,57 +131,6 @@ class AlertsManager:
             self.speak_function(speak_msg)
         
         self.save_alerts()
-    
-    def get_alert_info(self, alert_id):
-        """Get detailed info about an alert"""
-        for alert in self.alerts:
-            if alert['id'] == alert_id:
-                output = f"\n📌 ALERT DETAILS (ID: {alert_id})\n"
-                output += "="*60 + "\n"
-                output += f"Title: {alert['title']}\n"
-                output += f"Type: {alert['type']}\n"
-                output += f"Status: {alert['status']}\n"
-                output += f"Created: {alert['created_time']}\n"
-                output += f"Trigger: {alert['trigger_time']}\n"
-                if alert.get('details'):
-                    output += f"Details: {alert['details']}\n"
-                output += "="*60 + "\n"
-                return output
-        
-        return "Alert not found"
-    
-    def dismiss_alert(self, alert_id):
-        """Dismiss/clear an alert"""
-        for alert in self.alerts:
-            if alert['id'] == alert_id:
-                alert['status'] = 'dismissed'
-                self.save_alerts()
-                return True
-        return False
-    
-    def get_statistics(self):
-        """Get alert statistics"""
-        if not self.alerts:
-            return "No alerts created yet"
-        
-        stats = {
-            'total': len(self.alerts),
-            'active': len([a for a in self.alerts if a['status'] == 'active']),
-            'snoozed': len([a for a in self.alerts if a['status'] == 'snoozed']),
-            'triggered': len([a for a in self.alerts if a['status'] == 'triggered']),
-            'dismissed': len([a for a in self.alerts if a['status'] == 'dismissed'])
-        }
-        
-        output = "\n📊 ALERTS STATISTICS\n"
-        output += "="*60 + "\n"
-        output += f"Total alerts: {stats['total']}\n"
-        output += f"  • Active: {stats['active']}\n"
-        output += f"  • Snoozed: {stats['snoozed']}\n"
-        output += f"  • Triggered: {stats['triggered']}\n"
-        output += f"  • Dismissed: {stats['dismissed']}\n"
-        output += "="*60 + "\n"
-        
-        return output
 
 
 # Global instance

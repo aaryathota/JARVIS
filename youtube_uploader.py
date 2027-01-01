@@ -6,11 +6,9 @@ import os
 from google_auth_oauthlib.flow import InstalledAppFlow
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
-import google.auth
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 from googleapiclient.http import MediaFileUpload
-import json
 import time
 from db import consume_quota, refund_quota
 from datetime import datetime, timedelta
@@ -321,132 +319,9 @@ class YouTubeUploader:
         except Exception as e:
             say(f"[YOUTUBE PLAYLIST ERROR] {str(e)}")
             return False
-    
-    def create_playlist(self, title, description=""):
-        """Create a new YouTube playlist"""
-        try:
-            body = {
-                "snippet": {
-                    "title": title,
-                    "description": description
-                },
-                "status": {
-                    "privacyStatus": "public"
-                }
-            }
-            
-            request = self.youtube.playlists().insert(
-                part="snippet,status",
-                body=body
-            )
-            response = request.execute()
-            playlist_id = response.get("id")
-            say(f"[YOUTUBE] ✓ Playlist created: {title}")
-            return playlist_id
-        
-        except Exception as e:
-            say(f"[YOUTUBE PLAYLIST CREATE ERROR] {str(e)}")
-            return None
-    
-    def get_channel_info(self):
-        """Get information about authenticated user's channel"""
-        try:
-            request = self.youtube.channels().list(
-                part="snippet,statistics,contentDetails",
-                mine=True
-            )
-            response = request.execute()
-            
-            if response.get("items"):
-                channel = response["items"][0]
-                info = {
-                    "title": channel["snippet"]["title"],
-                    "description": channel["snippet"]["description"],
-                    "subscribers": channel["statistics"].get("subscriberCount", "N/A"),
-                    "video_count": channel["statistics"].get("videoCount", "0"),
-                    "view_count": channel["statistics"].get("viewCount", "0")
-                }
-                say(f"[YOUTUBE] Channel: {info['title']}")
-                return info
-            
-            return None
-        
-        except Exception as e:
-            say(f"[YOUTUBE CHANNEL ERROR] {str(e)}")
-            return None
-    
-    def update_video_metadata(self, video_id, title=None, description=None, tags=None):
-        """Update existing video metadata"""
-        try:
-            request = self.youtube.videos().list(
-                part="snippet",
-                id=video_id
-            )
-            response = request.execute()
-            
-            if response.get("items"):
-                video = response["items"][0]
-                snippet = video["snippet"]
-                
-                if title:
-                    snippet["title"] = title
-                if description:
-                    snippet["description"] = description
-                if tags:
-                    snippet["tags"] = tags
-                
-                update_request = self.youtube.videos().update(
-                    part="snippet",
-                    body=video
-                )
-                update_request.execute()
-                say(f"[YOUTUBE] ✓ Video metadata updated: {video_id}")
-                return True
-            
-            return False
-        
-        except Exception as e:
-            say(f"[YOUTUBE UPDATE ERROR] {str(e)}")
-            return False
-
-
-def setup_youtube_credentials_file(client_id, client_secret, redirect_uri="http://localhost:8080"):
-    """Create YouTube credentials file from client ID and secret"""
-    try:
-        credentials_data = {
-            "installed": {
-                "client_id": client_id,
-                "project_id": "your-project",
-                "auth_uri": "https://accounts.google.com/o/oauth2/auth",
-                "token_uri": "https://oauth2.googleapis.com/token",
-                "auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
-                "client_secret": client_secret,
-                "redirect_uris": [redirect_uri]
-            }
-        }
-        
-        with open(os.path.join(_HERE, "youtube_credentials.json"), "w") as f:
-            json.dump(credentials_data, f, indent=2)
-        
-        say("[YOUTUBE] ✓ Credentials file created: youtube_credentials.json")
-        return True
-    
-    except Exception as e:
-        say(f"[YOUTUBE CREDENTIALS ERROR] {str(e)}")
-        return False
 
 
 if __name__ == "__main__":
     # Run this once by hand to sign in (scheduled daily runs cannot open a browser)
     up = YouTubeUploader(interactive=True)
     say("[YOUTUBE] Signed in and ready." if up.youtube else "[YOUTUBE] Sign-in failed.")
-    
-    # Re example
-    # setup_youtube_credentials_file("your_client_id", "your_client_secret")
-    # uploader = YouTubeUploader()
-    # video_id = uploader.upload_video(
-    #     "test_video.mp4",
-    #     "Test Video Title",
-    #     "Test video description",
-    #     tags=["test", "video"]
-    # )

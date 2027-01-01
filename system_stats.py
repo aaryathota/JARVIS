@@ -3,8 +3,6 @@ System Stats Module - Real-time system monitoring with beautiful output
 """
 
 import psutil
-import platform
-from datetime import datetime
 
 class SystemStats:
     def __init__(self):
@@ -55,22 +53,7 @@ class SystemStats:
         except Exception as e:
             print(f"[DISK ERROR] {e}")
             return None
-    
-    def get_network_stats(self):
-        """Get network statistics"""
-        try:
-            net_io = psutil.net_io_counters()
-            
-            return {
-                'bytes_sent': net_io.bytes_sent / (1024**2),  # MB
-                'bytes_recv': net_io.bytes_recv / (1024**2),  # MB
-                'packets_sent': net_io.packets_sent,
-                'packets_recv': net_io.packets_recv
-            }
-        except Exception as e:
-            print(f"[NETWORK ERROR] {e}")
-            return None
-    
+
     def get_process_count(self):
         """Get number of running processes"""
         try:

@@ -11,7 +11,6 @@ EVENTS_LOG_FILE = "events_log.json"
 class EventTracker:
     def __init__(self):
         self.events = self.load_events()
-        self.last_summary_time = None
     
     def load_events(self):
         """Load event log from file"""
@@ -59,23 +58,7 @@ class EventTracker:
                 recent_events.append(event)
         
         return recent_events
-    
-    def get_unread_events(self):
-        """Get all unread events"""
-        return [e for e in self.events if not e.get('read', False)]
-    
-    def mark_as_read(self, index=None):
-        """Mark events as read"""
-        if index is not None:
-            if 0 <= index < len(self.events):
-                self.events[index]['read'] = True
-        else:
-            # Mark all as read
-            for event in self.events:
-                event['read'] = True
-        
-        self.save_events()
-    
+
     def summarize_events(self, minutes=None, speak_function=None):
         """Summarize recent events"""
         if minutes is None:
@@ -124,67 +107,18 @@ class EventTracker:
         
         print(summary)
         return summary
-    
-    def clear_old_events(self, days=7):
-        """Clear events older than N days"""
-        cutoff_time = datetime.now() - timedelta(days=days)
-        cutoff_str = cutoff_time.strftime('%Y-%m-%d %H:%M:%S')
-        
-        original_count = len(self.events)
-        self.events = [e for e in self.events if e.get('timestamp', '') >= cutoff_str]
-        
-        deleted = original_count - len(self.events)
-        self.save_events()
-        
-        return deleted
-    
-    def get_event_stats(self):
-        """Get event statistics"""
-        if not self.events:
-            return "No events recorded yet"
-        
-        grouped = {}
-        for event in self.events:
-            event_type = event.get('type', 'other')
-            grouped[event_type] = grouped.get(event_type, 0) + 1
-        
-        stats = "\n📈 EVENT STATISTICS\n"
-        stats += "="*60 + "\n"
-        stats += f"Total events: {len(self.events)}\n"
-        stats += f"Unread events: {len(self.get_unread_events())}\n\n"
-        
-        stats += "Breakdown by type:\n"
-        for event_type, count in sorted(grouped.items(), key=lambda x: x[1], reverse=True):
-            stats += f"  • {event_type}: {count}\n"
-        
-        stats += "="*60 + "\n"
-        
-        return stats
 
 
 # Global instance
 event_tracker = EventTracker()
 
 # Helper functions for integration with main.py
-def log_email_event(sender, subject):
-    """Log an email event"""
-    event_tracker.add_event(
-        'email',
-        f"Email from {sender}",
-        f"Subject: {subject}"
-    )
 
-def log_reminder_event(title, details=""):
-    """Log a reminder event"""
-    event_tracker.add_event('reminder', title, details)
 
 def log_system_event(title, details=""):
     """Log a system event"""
     event_tracker.add_event('system', title, details)
 
-def log_task_event(title, details=""):
-    """Log a task event"""
-    event_tracker.add_event('task', title, details)
 
 def log_alert_event(title, details=""):
     """Log an alert event"""

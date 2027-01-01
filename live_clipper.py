@@ -23,7 +23,7 @@ Public API
                                             (or clip file paths when upload=False)
 """
 
-from paths import DOWNLOADS, CLIPS, INSTAGRAM_READY, ensure as ensure_dirs
+from paths import DOWNLOADS, CLIPS, ensure as ensure_dirs
 import array
 import glob
 import importlib
@@ -34,7 +34,6 @@ import re
 import shutil
 import subprocess
 import tempfile
-import threading
 import time
 import wave
 from concurrent.futures import ThreadPoolExecutor

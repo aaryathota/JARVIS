@@ -4,7 +4,6 @@ Dashboard Server - Web UI for JARVIS Assistant
 
 from flask import Flask, render_template, jsonify, request, redirect, send_from_directory
 from local_security import protect
-import json
 import threading
 import os
 

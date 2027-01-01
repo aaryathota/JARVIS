@@ -1,14 +1,13 @@
 """
-Lock JARVIS's local web servers to this PC.
+Lock JARVIS's dashboard to this PC.
 
-Both Flask servers used CORS(app) with every origin allowed and no auth, so ANY website open in
-your browser could POST to http://localhost:5000/api/shorts (upload to your channel) or
-http://127.0.0.1:8000/api/command (run commands). This guard:
+Without this, ANY website open in your browser could POST to http://localhost:5000/api/shorts
+(upload to your channel). This guard:
   * removes cross-origin access (no CORS headers are sent at all),
   * rejects requests whose Host header is not this machine (blocks DNS-rebinding attacks),
   * rejects state-changing requests (POST/PUT/DELETE) whose Origin/Referer is another site,
   * lets the public tunnel host reach ONLY the Instagram routes Meta needs.
-Used by: server.py, dashboard_server.py
+Used by: dashboard_server.py
 """
 
 import os

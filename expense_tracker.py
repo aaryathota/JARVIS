@@ -55,12 +55,7 @@ class ExpenseTracker:
             summary += f"  {cat}: ${amount:.2f}\n"
         
         return summary
-    
-    def get_balance(self):
-        """Get remaining balance (assumes income entered as 'income' category with negative sign)"""
-        total = sum(exp['amount'] for exp in self.expenses['expenses'])
-        return f"Total Expenses: ${total:.2f}"
-    
+
     def list_recent(self, limit=10):
         """Show recent expenses"""
         recent = self.expenses['expenses'][-limit:][::-1]

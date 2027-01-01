@@ -1,3 +1,5 @@
+import pytest
+
 import intent_router as ir
 
 
@@ -50,3 +52,18 @@ def test_target_format_matches_existing_handlers():
     assert ir.to_intent_data(r, "weather in pune")["target"] == "Pune"
     r = {"intent": "clip_live", "target": "", "confidence": 0.9}
     assert ir.to_intent_data(r, "clip https://youtu.be/x")["target"] == "clip https://youtu.be/x"
+
+
+@pytest.mark.parametrize("command,intent", [
+    ("remind me in 5 minutes to call mom", "reminder"), ("set a 10 minute timer", "reminder"),
+    ("what are my reminders", "reminder"), ("cancel the reminder about mom", "reminder"),
+    ("Jarvis, translate this to Hindi", "aiml"), ("how do you say thank you in japanese", "aiml"),
+    ("is this message spam", "aiml"), ("what's in this picture", "aiml"), ("what's on my screen", "aiml"),
+    ("explain this code", "developer"), ("debug this", "developer"), ("make a QR code", "media"),
+    ("play twenty questions", "entertainment"),
+    # these need the AI to decide
+    ("remind me who won the world cup", None), ("what is in this song", None), ("check this out", None),
+    ("explain black holes", None), ("i have twenty questions for you", None), ("play some jazz", None),
+])
+def test_clear_phrases_skip_the_ai(command, intent):
+    assert ir._certain(command) == intent

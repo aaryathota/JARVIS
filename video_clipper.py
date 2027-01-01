@@ -1,13 +1,12 @@
 """
 Video Clipper - Create short clips from long videos using FFmpeg
 """
-from paths import DOWNLOADS, CLIPS, INSTAGRAM_READY, ensure as ensure_dirs
+from paths import CLIPS, ensure as ensure_dirs
 from job_status import say
 import os
 import subprocess
 import json
 from datetime import datetime
-import random
 import shutil
 
 SETTINGS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings.json")
@@ -194,87 +193,6 @@ def create_video_clip(input_video, start_time, duration=45, output_path=None, ve
     except subprocess.TimeoutExpired:
         say("[CLIPPER] Timeout - clip too large")
         return None
-    except Exception as e:
-        say(f"[CLIPPER ERROR] {str(e)}")
-        return None
-
-
-def create_multiple_clips(input_video, num_clips=3, clip_duration=45):
-    """
-    Create multiple clips from different parts of a video
-    
-    Args:
-        input_video: Path to input video
-        num_clips: Number of clips to create
-        clip_duration: Duration of each clip in seconds
-    
-    Returns:
-        List of clip file paths
-    """
-    try:
-        total_duration = get_video_duration(input_video)
-        
-        if not total_duration:
-            say("[CLIPPER] Could not get video duration")
-            return []
-        
-        say(f"[CLIPPER] Video duration: {total_duration}s, creating {num_clips} clips")
-        
-        clips = []
-        
-        # Skip first 10% and last 10% of video (typically intro/outro)
-        min_start = int(total_duration * 0.1)
-        max_start = int(total_duration * 0.9) - clip_duration
-        
-        if max_start <= min_start:
-            say("[CLIPPER] Video too short for clipping")
-            return []
-        
-        for i in range(num_clips):
-            # Random start point
-            start_time = random.randint(min_start, max_start)
-            
-            output_path = f"{ensure_dirs(CLIPS)}/clip_{i+1}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.mp4"
-            clip_path = create_video_clip(input_video, start_time, clip_duration, output_path)
-            
-            if clip_path:
-                clips.append(clip_path)
-        
-        say(f"[CLIPPER] ✓ Created {len(clips)} clips")
-        return clips
-    
-    except Exception as e:
-        say(f"[CLIPPER ERROR] {str(e)}")
-        return []
-
-
-def create_highlight_clip(input_video, duration=30):
-    """
-    Create a clip from a random interesting part of the video
-    
-    Args:
-        input_video: Path to input video
-        duration: Clip duration in seconds
-    
-    Returns:
-        Path to created clip or None
-    """
-    try:
-        total_duration = get_video_duration(input_video)
-        
-        if not total_duration or total_duration < duration:
-            say("[CLIPPER] Video too short")
-            return None
-        
-        # Random start between 10% and 80% of video
-        min_start = int(total_duration * 0.1)
-        max_start = int(total_duration * 0.8) - duration
-        start_time = random.randint(min_start, max_start)
-        
-        output_path = f"{ensure_dirs(CLIPS)}/highlight_{datetime.now().strftime('%Y%m%d_%H%M%S')}.mp4"
-        
-        return create_video_clip(input_video, start_time, duration, output_path)
-    
     except Exception as e:
         say(f"[CLIPPER ERROR] {str(e)}")
         return None

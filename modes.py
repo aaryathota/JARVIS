@@ -1,88 +1,68 @@
 """
 ASSISTANT MODES SYSTEM
-Different modes with unique speaking styles and app configurations
+Each mode opens its own apps and websites
 """
 
 import webbrowser
 import subprocess
-import os
 import threading
 from utils import speak
-
-# Global current mode (default to minimalist)
-CURRENT_MODE = "minimalist"
 
 MODES = {
     "work": {
         "name": "Work Mode",
-        "tone": "professional",
         "greeting": "Switching to Work Mode. I am now in professional mode, ready to assist with your productivity tasks.",
         "apps": ["vscode", "docker"],
         "websites": ["claude.ai", "chatgpt.com", "google.com"],
-        "speaking_style": "formal",
         "opening_message": "Opening work environment: VS Code, Docker, Claude AI, ChatGPT, and Google.",
     },
     "study": {
         "name": "Study Mode",
-        "tone": "educational",
         "greeting": "Entering Study Mode. I'll help you learn and research with detailed explanations.",
         "apps": [],
         "websites": ["youtube.com", "khanacademy.org", "udemy.com", "docs.google.com"],
-        "speaking_style": "educational",
         "opening_message": "Opening educational resources: YouTube tutorials, Khan Academy, Udemy, and Google Docs.",
     },
     "creative": {
         "name": "Creative Mode",
-        "tone": "enthusiastic",
         "greeting": "Let's get creative! I'm now in Creative Mode - super excited to help you bring your ideas to life!",
         "apps": [],
         "websites": ["canva.com", "figma.com", "pinterest.com", "adobe.com", "notion.so"],
-        "speaking_style": "casual",
         "opening_message": "Fired up! Opening creative tools: Canva, Figma, Pinterest, Adobe, and Notion. Let's make something amazing!",
     },
     "developer": {
         "name": "Developer Mode",
-        "tone": "technical",
         "greeting": "Developer Mode activated. Standing by for coding tasks and debugging.",
         "apps": ["vscode", "docker"],
         "websites": ["github.com", "stackoverflow.com", "replit.com"],
-        "speaking_style": "technical",
         "opening_message": "Dev environment ready: VS Code, Docker, GitHub, Stack Overflow, and Replit loaded.",
     },
     "chill": {
         "name": "Chill Mode",
-        "tone": "casual",
         "greeting": "Yo, let's relax. Chill Mode is on - time to kick back and have some fun!",
         "apps": [],
         "websites": ["youtube.com", "netflix.com", "spotify.com", "reddit.com"],
-        "speaking_style": "casual",
         "opening_message": "All set for some relaxation: YouTube, Netflix, Spotify, and Reddit ready to go. Enjoy!",
     },
     "research": {
         "name": "Research Mode",
-        "tone": "analytical",
         "greeting": "Research Mode activated. I will provide detailed, thorough analysis and insights.",
         "apps": [],
         "websites": ["scholar.google.com", "wikipedia.org", "reddit.com", "medium.com", "notion.so"],
-        "speaking_style": "detailed",
         "opening_message": "Research environment prepared: Google Scholar, Wikipedia, Reddit, Medium, and Notion ready for deep investigation.",
     },
     "content": {
         "name": "Content Mode",
-        "tone": "creative",
         "greeting": "Content Creation Mode engaged! Let's make some engaging, creative content!",
         "apps": [],
         "websites": ["youtube.com", "tiktok.com", "medium.com", "twitter.com", "notion.so"],
-        "speaking_style": "expressive",
         "opening_message": "Content creation suite loaded: YouTube, TikTok, Medium, Twitter, and Notion. Time to create magic!",
     },
     "minimalist": {
         "name": "Minimalist Mode",
-        "tone": "brief",
         "greeting": "Minimalist Mode. Minimal talking. Direct answers.",
         "apps": [],
         "websites": [],
-        "speaking_style": "brief",
         "opening_message": "Minimalist Mode engaged.",
     },
 }
@@ -140,8 +120,6 @@ def open_websites_for_mode(websites_list):
 
 def activate_mode(mode_name):
     """Activate a specific mode"""
-    global CURRENT_MODE
-    
     mode_name = mode_name.lower().strip()
     
     if mode_name not in MODES:
@@ -151,7 +129,6 @@ def activate_mode(mode_name):
         return False
     
     mode = MODES[mode_name]
-    CURRENT_MODE = mode_name
     
     print(f"\n{'='*70}")
     print(f"[MODES] Activating: {mode['name'].upper()}")
@@ -175,19 +152,10 @@ def activate_mode(mode_name):
         if mode_name != "minimalist":
             speak(mode["opening_message"])
     
-    print(f"[MODES] {mode_name.upper()} mode activated")
-    print(f"[MODES] Speaking style: {mode['speaking_style']}\n")
+    print(f"[MODES] {mode_name.upper()} mode activated\n")
     
     return True
 
-def get_mode_response(command, response):
-    """Adjust response based on current mode's speaking style"""
-    mode = MODES.get(CURRENT_MODE, MODES["normal"])
-    speaking_style = mode.get("speaking_style", "normal")
-    
-    # For now, just return the response as-is
-    # In future, could use AI to rephrase based on tone
-    return response
 
 def is_mode_command(command):
     """Check if command is a mode activation"""
@@ -198,14 +166,3 @@ def is_mode_command(command):
             return True, mode_name
     
     return False, None
-
-def get_current_mode():
-    """Get current mode info"""
-    return CURRENT_MODE, MODES.get(CURRENT_MODE, MODES["minimalist"])
-
-def list_all_modes():
-    """List all available modes"""
-    modes_list = []
-    for mode_name, mode_info in MODES.items():
-        modes_list.append(f"{mode_info['name']}: {mode_info['tone']} tone")
-    return modes_list

@@ -19,6 +19,8 @@ import webbrowser
 HERE = os.path.dirname(os.path.abspath(__file__))
 INDEX_FILE = os.path.join(HERE, "app_index.json")
 WINDOWS = os.name == "nt"
+if WINDOWS:
+    ctypes.windll.user32.SetProcessDPIAware()       # real pixel sizes, so screenshots cover the whole screen
 
 _JUNK = re.compile(r"uninstall|卸载|\bhelp\b|documentation|dokumentation|\bfaqs?\b|manual|read ?me|release notes|"
                    r"website|homepage|what is new|updater|error reporter|check for updates|visit |sample ", re.I)

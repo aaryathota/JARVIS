@@ -3,9 +3,6 @@ Instagram Clips Converter - Convert YouTube videos to Instagram Reels
 Properly optimizes videos for Instagram format
 """
 
-import os
-import sys
-from pathlib import Path
 
 def create_instagram_clips_from_youtube(youtube_url, num_clips=2):
     """
@@ -27,6 +24,3 @@ def create_instagram_clips_from_youtube(youtube_url, num_clips=2):
 
 
 # Alias for compatibility
-def upload_instagram_clips_from_video(video_url, num_clips=2):
-    """Alias for create_instagram_clips_from_youtube"""
-    return create_instagram_clips_from_youtube(video_url, num_clips)

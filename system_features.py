@@ -4,23 +4,20 @@ System-level features and utilities
 """
 
 import os
+import time
+import zipfile
 import psutil
 import platform
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BACKUP_DIR = os.path.join(os.path.expanduser("~"), "Documents", "JARVIS Backups")
+# Logins and keys never go into a backup
+SECRET = ("credential", "token", "secret", "key", ".env")
 
 class SystemFeatures:
     def __init__(self):
         self.name = "System Features"
-    
-    def get_system_info(self):
-        """Get system information"""
-        info = {
-            'os': platform.system(),
-            'os_version': platform.version(),
-            'processor': platform.processor(),
-            'cpu_count': os.cpu_count(),
-        }
-        return info
-    
+
     def get_resource_usage(self):
         """Get CPU and memory usage"""
         try:
@@ -71,20 +68,17 @@ class SystemFeatures:
         top = sorted(use.items(), key=lambda x: -x[1])[:5]
         return "Using the most memory: " + ", ".join(f"{n.removesuffix('.exe')} {b / 1024**3:.1f} gigabytes" for n, b in top) + "."
 
-    def optimize_system(self):
-        """Optimize system performance"""
-        print("[SYSTEM] Running optimization...")
-        # Optimization logic here
-        return True
-    
-    def check_system_health(self):
-        """Check overall system health"""
-        health = {
-            'cpu': psutil.cpu_percent(interval=1) < 80,
-            'memory': psutil.virtual_memory().percent < 80,
-            'disk': psutil.disk_usage('/').percent < 80,
-        }
-        return health
+    def backup(self):
+        """Zip JARVIS's own data (tasks, reminders, notes, settings, learning) into Documents\\JARVIS Backups"""
+        names = [n for n in os.listdir(HERE) if n.endswith((".json", ".db")) and not any(s in n.lower() for s in SECRET)]
+        os.makedirs(BACKUP_DIR, exist_ok=True)
+        path = os.path.join(BACKUP_DIR, time.strftime("jarvis_%Y%m%d_%H%M%S.zip"))
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+            for name in names:
+                z.write(os.path.join(HERE, name), name)
+        print(f"[BACKUP] {path}: {', '.join(names)}")
+        return f"Backed up {len(names)} JARVIS data files to JARVIS Backups in your Documents. Logins are left out."
+
 
 # Global system features instance
 system_features = SystemFeatures()

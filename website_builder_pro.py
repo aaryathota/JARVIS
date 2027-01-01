@@ -4,16 +4,12 @@ Features: Modern templates, animations, responsive design, hero sections, gradie
 """
 
 import os
-import json
-from datetime import datetime
-from jinja2 import Template
 
 class WebsiteBuilderPro:
     def __init__(self):
         self.projects_dir = 'generated_projects'
         if not os.path.exists(self.projects_dir):
             os.makedirs(self.projects_dir)
-        self.awaiting_confirmation = {}
         self.color_schemes = {
             'cars': {'primary': '#e74c3c', 'secondary': '#c0392b', 'accent': '#f39c12'},
             'tech': {'primary': '#3498db', 'secondary': '#2980b9', 'accent': '#1abc9c'},

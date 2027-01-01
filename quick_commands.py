@@ -13,39 +13,39 @@ import navigation as nav
 
 _POLITE = re.compile(r"^(?:(?:hey|ok|okay|hi)\s+)?(?:jarvis[, ]+)?(?:(?:can|could|will|would) you\s+)?(?:please\s+)?")
 
-# whole command -> (keys, times, reply)
+# whole command -> (keys, times)
 _KEYS = [
-    (r"(?:open (?:a )?)?new tab", "ctrl+t", 1, ""),
-    (r"close (?:the |this )?tab", "ctrl+w", 1, ""),
-    (r"(?:reopen|restore|bring back) (?:the )?(?:closed |last )?tab", "ctrl+shift+t", 1, ""),
-    (r"(?:go to )?(?:the )?next tab", "ctrl+tab", 1, ""),
-    (r"(?:go to )?(?:the )?(?:previous|last) tab", "ctrl+shift+tab", 1, ""),
-    (r"go back|back|previous page", "alt+left", 1, ""),
-    (r"go forward|forward|next page", "alt+right", 1, ""),
-    (r"(?:refresh|reload)(?: (?:the |this )?page)?", "f5", 1, ""),
-    (r"scroll down", "pgdn", 1, ""),
-    (r"scroll up", "pgup", 1, ""),
-    (r"scroll (?:down )?to (?:the )?bottom|go to (?:the )?bottom", "end", 1, ""),
-    (r"scroll (?:up )?to (?:the )?top|go to (?:the )?top", "home", 1, ""),
-    (r"zoom in", "ctrl+plus", 1, ""),
-    (r"zoom out", "ctrl+minus", 1, ""),
-    (r"(?:full ?screen|exit full ?screen)", "f11", 1, ""),
-    (r"(?:show|go to) (?:the |my )?desktop|minimi[sz]e (?:everything|all(?: windows)?)", "win+d", 1, ""),
-    (r"minimi[sz]e(?: (?:the |this )?window| this)?", "win+down", 2, ""),
-    (r"maximi[sz]e(?: (?:the |this )?window| this)?", "win+up", 1, ""),
-    (r"(?:snap|move)(?: (?:the |this )?window)? (?:to the )?left", "win+left", 1, ""),
-    (r"(?:snap|move)(?: (?:the |this )?window)? (?:to the )?right", "win+right", 1, ""),
-    (r"(?:switch|next|change) window|switch windows", "alt+tab", 1, ""),
-    (r"(?:show )?(?:all |open )windows|task view", "win+tab", 1, ""),
-    (r"(?:turn (?:the )?)?volume up|turn up the volume|louder|turn it up|increase (?:the )?volume", "volup", 5, ""),
+    (r"(?:open (?:a )?)?new tab", "ctrl+t", 1),
+    (r"close (?:the |this )?tab", "ctrl+w", 1),
+    (r"(?:reopen|restore|bring back) (?:the )?(?:closed |last )?tab", "ctrl+shift+t", 1),
+    (r"(?:go to )?(?:the )?next tab", "ctrl+tab", 1),
+    (r"(?:go to )?(?:the )?(?:previous|last) tab", "ctrl+shift+tab", 1),
+    (r"go back|back|previous page", "alt+left", 1),
+    (r"go forward|forward|next page", "alt+right", 1),
+    (r"(?:refresh|reload)(?: (?:the |this )?page)?", "f5", 1),
+    (r"scroll down", "pgdn", 1),
+    (r"scroll up", "pgup", 1),
+    (r"scroll (?:down )?to (?:the )?bottom|go to (?:the )?bottom", "end", 1),
+    (r"scroll (?:up )?to (?:the )?top|go to (?:the )?top", "home", 1),
+    (r"zoom in", "ctrl+plus", 1),
+    (r"zoom out", "ctrl+minus", 1),
+    (r"(?:full ?screen|exit full ?screen)", "f11", 1),
+    (r"(?:show|go to) (?:the |my )?desktop|minimi[sz]e (?:everything|all(?: windows)?)", "win+d", 1),
+    (r"minimi[sz]e(?: (?:the |this )?window| this)?", "win+down", 2),
+    (r"maximi[sz]e(?: (?:the |this )?window| this)?", "win+up", 1),
+    (r"(?:snap|move)(?: (?:the |this )?window)? (?:to the )?left", "win+left", 1),
+    (r"(?:snap|move)(?: (?:the |this )?window)? (?:to the )?right", "win+right", 1),
+    (r"(?:switch|next|change) window|switch windows", "alt+tab", 1),
+    (r"(?:show )?(?:all |open )windows|task view", "win+tab", 1),
+    (r"(?:turn (?:the )?)?volume up|turn up the volume|louder|turn it up|increase (?:the )?volume", "volup", 5),
     (r"(?:turn (?:the )?)?volume down|turn down the volume|quieter|turn it down|(?:decrease|lower|reduce) (?:the )?volume",
-     "voldown", 5, ""),
-    (r"(?:mute|unmute)(?: (?:the )?(?:volume|sound|pc|computer))?", "mute", 1, ""),
-    (r"(?:pause|resume|stop|play)(?: (?:the )?(?:music|song|spotify|video|playback))|pause", "playpause", 1, ""),
-    (r"(?:next|skip)(?: (?:the |this )?(?:song|track))|skip", "next", 1, ""),
-    (r"previous (?:song|track)", "prev", 1, ""),
+     "voldown", 5),
+    (r"(?:mute|unmute)(?: (?:the )?(?:volume|sound|pc|computer))?", "mute", 1),
+    (r"(?:pause|resume|stop|play)(?: (?:the )?(?:music|song|spotify|video|playback))|pause", "playpause", 1),
+    (r"(?:next|skip)(?: (?:the |this )?(?:song|track))|skip", "next", 1),
+    (r"previous (?:song|track)", "prev", 1),
 ]
-_KEYS = [(re.compile(p), k, n, r) for p, k, n, r in _KEYS]
+_KEYS = [(re.compile(p), k, n) for p, k, n in _KEYS]
 
 _ZONES = {"new york": "America/New_York", "london": "Europe/London", "dubai": "Asia/Dubai", "tokyo": "Asia/Tokyo",
           "los angeles": "America/Los_Angeles", "la": "America/Los_Angeles", "california": "America/Los_Angeles",
@@ -166,7 +166,7 @@ def handle(command, say):
         if detect(c)["intent"] in ("daily_clips", "channel_management") or "http" in c:
             return False                       # clipping commands always go to their own workflow
 
-        for pattern, combo, times, reply in _KEYS:
+        for pattern, combo, times in _KEYS:
             if pattern.fullmatch(c):
                 pc.keys(combo, times)
                 print(f"[QUICK] {combo}")

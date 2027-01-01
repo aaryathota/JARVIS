@@ -1,79 +1,90 @@
 """
-JARVIS Developer Tools - Code explanation, API testing, git commands
+JARVIS Developer Tools - explain, debug, check and format the code you copied, test an API, run git
 """
 
-import os
+import re
 import subprocess
-import json
+
+import clipboard
+from ai import ask_groq
+from ai_features import OFFLINE, subject
+
+COPY_FIRST = "Copy the code first, then ask me again."
+
+
+def web_address(command):
+    """The address in the command ('example dot com slash users') or in the clipboard"""
+    said = re.sub(r" ?\bslash\b ?", "/", re.sub(r" dot ", ".", command, flags=re.I), flags=re.I)
+    for text in (said, clipboard.text()):
+        if m := re.search(r"https?://\S+|\b(?:localhost|[a-z0-9-]+(?:\.[a-z0-9-]+)+)(?::\d+)?(?:/\S*)?", text, re.I):
+            url = m.group(0).rstrip(".,")
+            if url.startswith("http"):
+                return url
+            return ("http://" if url.startswith(("localhost", "127.")) else "https://") + url
+    return None
+
 
 class DeveloperTools:
-    def __init__(self):
-        self.code_snippets = {}
-    
-    def explain_code(self, code_snippet):
-        """Explain a code snippet"""
-        # This would integrate with an AI model API
-        return f"""📚 Code Explanation:
-"{code_snippet}"
+    def explain_code(self, command):
+        code = subject(command, ["explain", "code", "snippet", "programming", "please"])
+        if not code:
+            return COPY_FIRST
+        return ask_groq("Explain this code, or programming topic, to a student in at most five short spoken sentences. "
+                        f"No markdown.\n\n{code}", 700) or OFFLINE
 
-This snippet does [AI Analysis would explain here]
-Key concepts: variables, functions, loops, conditionals"""
-    
-    def test_api(self, url, method='GET', headers=None, data=None):
-        """Test API endpoint"""
+    def debug_code(self):
+        code = clipboard.text()[:8000]
+        if not code:
+            return COPY_FIRST
+        return ask_groq("Find the real bugs in this code. In at most five short spoken sentences say what is wrong, where, "
+                        f"and the fix. If you see none, say so. No markdown.\n\n{code}", 900) or OFFLINE
+
+    def test_api(self, command):
         import requests
-        
+        url = web_address(command)
+        if not url:
+            return "Copy the API address first, then say test the API."
         try:
-            if method == 'GET':
-                response = requests.get(url, headers=headers)
-            elif method == 'POST':
-                response = requests.post(url, headers=headers, json=data)
-            
-            return f"""🔧 API Response:
-URL: {url}
-Status: {response.status_code}
-Response: {response.text[:200]}..."""
-        except Exception as e:
-            return f"❌ API Error: {str(e)}"
-    
+            response = requests.get(url, timeout=10)
+        except requests.RequestException as e:
+            return f"{url} didn't answer: {type(e).__name__}."
+        print(f"[API] GET {url}\n{response.text[:1000]}")
+        return (f"It answered {response.status_code} {response.reason} in {response.elapsed.total_seconds():.1f} seconds. "
+                "The reply is in the log.")
+
     def git_command(self, command):
-        """Execute git command"""
+        """Run one git command in the JARVIS folder"""
+        m = re.search(r"\b(status|log|diff|branch|fetch|pull|push|stash)\b", command)
+        name = m.group(1) if m else command.strip()
+        result = subprocess.run(['git', name] + (['-5', '--oneline'] if name == 'log' else []),
+                                capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=60)
+        return f"Git says:\n{(result.stdout or result.stderr).strip() or 'done, nothing to report.'}"
+
+    def format_code(self):
+        """Tidy the copied Python code and put it back on the clipboard"""
+        code = clipboard.text()
+        if not code:
+            return COPY_FIRST
         try:
-            result = subprocess.run(['git', command], capture_output=True, text=True)
-            return f"🔀 Git Output:\n{result.stdout if result.stdout else result.stderr}"
-        except Exception as e:
-            return f"❌ Git Error: {str(e)}"
-    
-    def format_code(self, code, language='python'):
-        """Format code for readability"""
-        return f"""💻 Formatted {language.upper()} Code:
-[Would use black/prettier depending on language]
-Original: {code[:50]}..."""
-    
-    def find_syntax_errors(self, file_path):
-        """Find syntax errors in code"""
+            import black
+            clipboard.set_text(black.format_str(code, mode=black.Mode()))
+        except ImportError:
+            return "I need the black package to format code. Run pip install black."
+        except Exception:
+            return "I can only format Python, and that code doesn't read as valid Python."
+        return "Formatted. Paste it back wherever you need it."
+
+    def find_syntax_errors(self):
+        code = clipboard.text()
+        if not code:
+            return COPY_FIRST
         try:
-            with open(file_path, 'r') as f:
-                code = f.read()
-            compile(code, file_path, 'exec')
-            return f"✓ No syntax errors in {file_path}"
+            compile(code, "the copied code", 'exec')
+            return "No Python syntax errors in the code you copied."
         except SyntaxError as e:
-            return f"❌ Syntax Error in {file_path}: Line {e.lineno}: {e.msg}"
-        except Exception as e:
-            return f"❌ Error: {str(e)}"
-    
-    def debug_trace(self, function_name):
-        """Get debug trace for function"""
-        return f"""🐛 Debug Trace for {function_name}:
-[Execution trace would show here]
-- Call stack
-- Variable states
-- Parameter values"""
-    
-    def generate_documentation(self, code):
-        """Generate code documentation"""
-        return f"""📖 Auto-Generated Documentation:
-Code: {code[:30]}...
-[Docstrings and comments would be generated]"""
+            return f"Syntax error on line {e.lineno}: {e.msg}."
+        except ValueError as e:
+            return f"I couldn't read that code: {e}."
+
 
 developer_tools = DeveloperTools()

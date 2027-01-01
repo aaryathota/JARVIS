@@ -13,7 +13,6 @@ MAX_HISTORY = 20  # Keep last 20 exchanges
 class ConversationMemory:
     def __init__(self):
         self.history = self.load_history()
-        self.current_topics = {}  # Track what we're discussing
     
     def load_history(self):
         """Load conversation history from file"""
@@ -46,14 +45,6 @@ class ConversationMemory:
         self.history.append(exchange)
         self.save_history()
         
-        # Track current topic
-        if topic:
-            self.current_topics[topic] = {
-                "last_mentioned": user_input,
-                "timestamp": datetime.now().isoformat(),
-                "context": ai_response
-            }
-    
     def get_last_topic(self):
         """Get the most recently discussed topic"""
         if not self.history:
@@ -64,17 +55,7 @@ class ConversationMemory:
             if exchange.get("topic"):
                 return exchange["topic"]
         return None
-    
-    def get_context(self, topic=None):
-        """Get conversation context for a topic or current topic"""
-        if not topic:
-            topic = self.get_last_topic()
-        
-        if not topic or topic not in self.current_topics:
-            return None
-        
-        return self.current_topics[topic]
-    
+
     def get_related_exchanges(self, topic, limit=5):
         """Get recent exchanges about a specific topic"""
         related = [ex for ex in self.history if ex.get("topic") == topic]
@@ -136,12 +117,7 @@ class ConversationMemory:
                     return word
         
         return "general"
-    
-    def clear_history(self):
-        """Clear conversation history"""
-        self.history = []
-        self.current_topics = {}
-        self.save_history()
+
 
 # Global instance
 _conv_memory = None
@@ -164,13 +140,3 @@ def get_context_for_query(query):
     memory = get_memory()
     topic = memory.extract_topic(query)
     return memory.build_context_prompt(query, topic)
-
-def recall_topic(topic):
-    """Recall context about a topic"""
-    memory = get_memory()
-    return memory.get_context(topic)
-
-def get_current_topic():
-    """Get what we're currently talking about"""
-    memory = get_memory()
-    return memory.get_last_topic()

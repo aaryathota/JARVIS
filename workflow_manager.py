@@ -46,15 +46,7 @@ class WorkflowManager:
         
         self.save_workflows()
         return True, f"Workflow '{name}' created with {len(commands)} commands"
-    
-    def delete_workflow(self, name):
-        """Delete a workflow"""
-        if name in self.workflows:
-            del self.workflows[name]
-            self.save_workflows()
-            return True, f"Workflow '{name}' deleted"
-        return False, "Workflow not found"
-    
+
     def list_workflows(self):
         """List all workflows"""
         if not self.workflows:
@@ -102,24 +94,6 @@ class WorkflowManager:
         print(f"✅ Workflow '{name}' completed!")
         
         return True, results
-    
-    def get_workflow_info(self, name):
-        """Get detailed info about a workflow"""
-        if name not in self.workflows:
-            return None
-        
-        workflow = self.workflows[name]
-        output = f"\n📝 WORKFLOW: {name}\n"
-        output += "="*60 + "\n"
-        output += f"Description: {workflow.get('description', 'N/A')}\n"
-        output += f"Created: {workflow.get('created', 'N/A')}\n"
-        output += f"Executed: {workflow.get('executions', 0)} times\n"
-        output += f"\nCommands ({len(workflow['commands'])}):\n"
-        
-        for i, cmd in enumerate(workflow['commands'], 1):
-            output += f"  {i}. {cmd}\n"
-        
-        return output
 
 
 # Global instance

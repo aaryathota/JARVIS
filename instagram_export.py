@@ -13,7 +13,7 @@ Upload them to Instagram yourself, then delete them (JARVIS never deletes this f
 Change the folder with the INSTAGRAM_EXPORT_DIR environment variable.
 """
 
-from paths import DOWNLOADS, CLIPS, INSTAGRAM_READY, ensure as ensure_dirs
+from paths import INSTAGRAM_READY
 import os
 import re
 import shutil

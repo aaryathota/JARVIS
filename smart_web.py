@@ -4,61 +4,12 @@ AI-powered intelligent website routing, news with video clips, and context-based
 """
 
 import webbrowser
-import requests
 from ai import ask_ai_text
 from utils import speak
 import threading
 import time
 
 # Website knowledge base for context matching
-WEBSITE_DATABASE = {
-    "coding": {
-        "primary": ["stackoverflow.com", "github.com", "codesandbox.io", "replit.com"],
-        "ai_help": ["claude.ai", "chatgpt.com", "perplexity.ai"],
-        "tutorials": ["freecodecamp.org", "codecademy.com", "udemy.com"]
-    },
-    "design": {
-        "primary": ["canva.com", "figma.com", "adobe.com", "dribbble.com"],
-        "inspiration": ["pinterest.com", "behance.net"],
-        "tutorials": ["skillshare.com", "udemy.com"]
-    },
-    "writing": {
-        "primary": ["grammarly.com", "notion.so", "medium.com"],
-        "blogs": ["dev.to", "hashnode.com"],
-        "tools": ["hemingwayapp.com"]
-    },
-    "video": {
-        "primary": ["youtube.com", "vimeo.com", "dailymotion.com"],
-        "editing": ["capcut.com", "filmora.com"],
-        "hosting": ["uploadcare.com"]
-    },
-    "music": {
-        "primary": ["spotify.com", "musicbrainz.org"],
-        "creation": ["soundcloud.com", "bandcamp.com"],
-        "finding": ["genius.com"]
-    },
-    "learning": {
-        "primary": ["coursera.org", "udemy.com", "skillshare.com"],
-        "videos": ["youtube.com", "khanacademy.org"],
-        "interactive": ["codecademy.com", "freecodecamp.org"]
-    },
-    "news": {
-        "mainstream": ["bbc.com", "cnn.com", "reuters.com", "apnews.com"],
-        "tech": ["techcrunch.com", "theverge.com", "wired.com", "arstechnica.com"],
-        "video": ["youtube.com/results?search_query=news", "reddit.com/r/news"],
-        "trending": ["reddit.com", "hackernews.com", "producthunt.com"]
-    },
-    "business": {
-        "primary": ["linkedin.com", "bloomberg.com", "forbes.com"],
-        "startup": ["producthunt.com", "angel.co"],
-        "finance": ["coinbase.com", "investing.com"]
-    },
-    "entertainment": {
-        "streaming": ["netflix.com", "disneyplus.com", "hbomax.com", "primevideo.com"],
-        "social": ["tiktok.com", "instagram.com", "youtube.com"],
-        "culture": ["rotten tomatoes.com"]
-    }
-}
 
 def understand_purpose(command):
     """Use AI to understand what the user actually wants to do"""
@@ -187,7 +138,7 @@ def smart_browser_open(command):
     - Provides suggestions when appropriate
     """
     try:
-        from context_router import is_youtube_request, get_youtube_alternative, route_and_open
+        from context_router import is_youtube_request, get_youtube_alternative
         
         cmd_lower = command.lower()
         
@@ -207,7 +158,7 @@ def smart_browser_open(command):
             print("[SMART_WEB] Video search (restricting from YouTube)")
             alternatives = get_youtube_alternative(search_query)
             speak(f"Searching for videos on alternative platforms")
-            smart_open_websites(alternatives[:2])
+            smart_open_websites([alternatives])
             return
         
         # CHECK 2: Are they asking for suggestions?
@@ -250,31 +201,3 @@ def smart_browser_open(command):
             webbrowser.open("https://www.google.com", new=1)
         except:
             pass
-
-def suggest_for_making(topic):
-    """When user wants to MAKE something, suggest relevant tools and open them"""
-    try:
-        print(f"[MAKE_SUGGESTIONS] User wants to make: {topic}")
-        
-        prompt = f"""User wants to create/make: "{topic}"
-
-Provide:
-1. Best tools/software to use (with websites)
-2. Quick 5-minute tips to get started
-3. Common beginner mistakes to avoid
-
-Be specific with tool recommendations."""
-        
-        suggestions = ask_ai_text(prompt)
-        speak(suggestions)
-        
-        # Now intelligently open relevant websites
-        purpose_info = understand_purpose(f"I want to make {topic}")
-        if purpose_info["websites"]:
-            speak("Opening the best tools for this now...")
-            smart_open_websites(purpose_info["websites"][:5])
-        
-        return suggestions
-    except Exception as e:
-        print(f"[MAKE_SUGGESTIONS ERROR] {e}")
-        return "I can help you make that!"

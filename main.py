@@ -1,4 +1,3 @@
-import queue
 import threading
 import time
 import webbrowser
@@ -12,13 +11,11 @@ try:
 except Exception as _log_error:
     print(f"[WARNING] File logging unavailable: {_log_error}")
 import signal
-import subprocess
-import traceback
-import requests
+from datetime import datetime
 from urllib.parse import quote
 
 from voice import listen, stop_listening
-from ai import ask_ai_text, decide_action, parse_intent, is_casual_query, handle_casual_query
+from ai import ask_ai_text, decide_action, is_casual_query, handle_casual_query
 try:
     import intent_router  # AI intent understanding (falls back to keywords if unavailable)
     ROUTER_AVAILABLE = True
@@ -28,15 +25,13 @@ except Exception as _router_error:
 from actions import *
 from memory import remember, recall
 from utils import speak
-from agi_engine import agi_engine
 import desktop_control
 import navigation
 import quick_commands
 from control import clear_cancel, request_cancel, shutdown_event
-from conversation_memory import get_memory, add_to_memory, get_context_for_query, get_current_topic
 from smart_messages import (
     should_open_notepad, open_notepad_for_dictation, 
-    detect_sentence_intent, extract_context_from_sentence,
+    extract_context_from_sentence,
     is_conversational_response
 )
 
@@ -98,14 +93,6 @@ except Exception as e:
     print(f"[WARNING] AI Features not available: {e}")
     AI_FEATURES_AVAILABLE = False
 
-# Communication Features
-try:
-    from communication import communication
-    COMMUNICATION_AVAILABLE = True
-except Exception as e:
-    print(f"[WARNING] Communication module not available: {e}")
-    COMMUNICATION_AVAILABLE = False
-
 # System Features
 try:
     from system_features import system_features
@@ -126,19 +113,13 @@ except Exception as e:
 try:
     from system_stats import system_stats
     from workflow_manager import workflow_manager, setup_default_workflows
-    from event_tracker import event_tracker, log_email_event, log_reminder_event, log_system_event, log_alert_event
+    from event_tracker import event_tracker, log_system_event, log_alert_event
     from alerts_manager import alerts_manager, start_alert_monitor
     from dashboard_server import start_dashboard
     NEW_FEATURES_AVAILABLE = True
 except Exception as e:
     print(f"[WARNING] New features not available: {e}")
     NEW_FEATURES_AVAILABLE = False
-
-# -----------------------
-# UI INTEGRATION - Send messages to web interface
-# -----------------------
-UI_API_URL = "http://127.0.0.1:8000/api/ui-message"
-last_ui_message = None  # Prevent duplicate messages
 
 import re
 
@@ -163,51 +144,10 @@ def ask_daily_clip_count(default=10):
         return default
     return max(1, min(int(match.group()), 10))
 
-_ui_queue = queue.Queue(maxsize=50)
-
-
-def _ui_sender():
-    """Post to the web UI in the background. With no UI running, Windows takes 2 seconds to refuse
-    the connection, which used to delay every command and every reply."""
-    down_until = 0
-    while True:
-        data = _ui_queue.get()
-        if time.time() < down_until:
-            continue
-        try:
-            requests.post(UI_API_URL, json=data, timeout=2)
-        except Exception:
-            down_until = time.time() + 30
-
-
-threading.Thread(target=_ui_sender, name="ui-sender", daemon=True).start()
-
-
-def send_to_ui(message_type, text):
-    """Send user or assistant message to web UI for transcript display"""
-    global last_ui_message
-    try:
-        # Prevent sending exact duplicate messages within 1 second
-        message_key = f"{message_type}:{text[:100]}"
-        if last_ui_message == message_key:
-            return
-        last_ui_message = message_key
-        
-        text_clean = str(text)[:500]  # Limit to 500 chars
-        
-        data = {
-            "type": message_type,  # "user" or "assistant"
-            "message": text_clean
-        }
-        _ui_queue.put_nowait(data)
-    except Exception as e:
-        # Silently fail - don't break voice assistant if UI is not available
-        pass
 
 def speak_and_ui(response_text):
-    """Speak response AND send to UI (prevents looping)"""
+    """Speak a response, and put long ones in Notepad too"""
     if response_text and response_text.strip():
-        send_to_ui("assistant", response_text)
         speak(response_text)
         
         # Smart notepad dictation for large messages
@@ -222,11 +162,9 @@ def get_relevant_articles(query):
     if not _current_route.get("open_browser"):
         return False  # a spoken answer is enough - don't open tabs for everyday questions
     try:
-        pass  # webbrowser imported at top of file
         
         # Build search URLs
         google_search = f"https://www.google.com/search?q={query.replace(' ', '+')}"
-        wiki_search = f"https://en.wikipedia.org/w/api.php?action=query&titles={query.replace(' ', '_')}&prop=extracts&format=json"
         
         print(f"[WEB] Opening search results for: {query}")
         
@@ -242,7 +180,7 @@ def get_relevant_articles(query):
 
 # Import modes system
 try:
-    from modes import activate_mode, is_mode_command, get_current_mode, MODES
+    from modes import activate_mode, is_mode_command
     MODES_AVAILABLE = True
 except Exception as e:
     print(f"[WARNING] Modes system not available: {e}")
@@ -261,7 +199,7 @@ except Exception as e:
 
 # Import smart web enhancements with fallback
 try:
-    from smart_web import smart_browser_open, fetch_news_with_videos, suggest_for_making, get_smart_suggestions, understand_purpose, smart_open_websites
+    from smart_web import smart_browser_open, fetch_news_with_videos, get_smart_suggestions
     SMART_WEB_AVAILABLE = True
 except Exception as e:
     print(f"[WARNING] Smart web module not available: {e}")
@@ -270,78 +208,27 @@ except Exception as e:
 # Safe import of AGI improved with fallback
 try:
     from agi_improved import CURRENT_LOCATION
-    LOCATION_AVAILABLE = True
 except Exception as e:
     print(f"[WARNING] Could not load location: {e}")
-    LOCATION_AVAILABLE = False
     CURRENT_LOCATION = {"city": "Mumbai", "country": "India", "timezone": "Asia/Kolkata"}
 
 
 # -----------------------
-# AGGRESSIVE SHUTDOWN - Kill microphone and all processes
+# SHUTDOWN
 # -----------------------
 def force_shutdown():
-    """FORCEFULLY shutdown everything - NO mercy"""
+    """Stop listening and end this JARVIS process"""
     global RUNNING
     RUNNING = False
     shutdown_event.set()
-    print("\n[FORCE SHUTDOWN] NUCLEAR OPTION - Terminating all audio...")
+    print("\n[FORCE SHUTDOWN] Closing JARVIS...")
     
-    # 1. Stop listening globally
     try:
         stop_listening()
-    except:
+    except Exception:
         pass
-    
-    # 2. Set STOP_RECORDING flag
-    try:
-        from voice import STOP_RECORDING
-        import voice
-        voice.STOP_RECORDING = True
-    except:
-        pass
-    
-    # 3. Kill sounddevice HARD
-    try:
-        import sounddevice as sd
-        sd.stop()
-    except:
-        pass
-    
-    try:
-        import sounddevice as sd
-        sd.terminate()
-    except:
-        pass
-    
-    try:
-        import sounddevice as sd
-        sd.close()
-    except:
-        pass
-    
-    # 4. Kill speech recognition
-    try:
-        import speech_recognition as sr
-        try:
-            sr.Microphone().close()
-        except:
-            pass
-    except:
-        pass
-    
-    # 5. Kill pyttsx3
-    try:
-        from utils import engine
-        if engine:
-            try:
-                engine.stop()
-            except:
-                pass
-    except:
-        pass
-    
-    # 6. End only THIS JARVIS process. Never kill other programs: an earlier version
+
+    # End only THIS JARVIS process. Never kill other programs: an earlier version
     #    ran `taskkill /IM python.exe` and `taskkill /IM audiodg.exe`, which killed every
     #    Python program on the PC and the Windows audio service.
     print("[DONE] System terminated")
@@ -357,52 +244,14 @@ signal.signal(signal.SIGINT, signal_handler)
 
 # 🔥 SYSTEM CONTROL
 RUNNING = True
-IMPORTANT_TABS = [
-    "https://chatgpt.com",
-    "https://claude.ai",
-    "https://open.spotify.com",
-    "https://web.whatsapp.com"
-]
 
 def process_audio(cmd):
     """Process and execute command immediately - no wake word needed"""
     if not cmd or not cmd.strip():
         return
     
-    # Send user message to UI
-    send_to_ui("user", cmd)
-    
-    # Execute command directly
     execute(cmd)
-# -----------------------
-# STOP PROGRAM
-# -----------------------
-def stop_listener():
-    """Background thread that doesn't block - just returns immediately"""
-    # Don't use input() in background thread - causes EOF/KeyboardInterrupt
-    # Program will stop naturally via Ctrl+C on main thread
-    pass
 
-# -----------------------
-# SMART MOUSE CONTROL
-# -----------------------
-def smart_move_mouse(command):
-    import pyautogui
-
-    w, h = pyautogui.size()
-
-    if "top left" in command:
-        pyautogui.moveTo(0, 0)
-    elif "top right" in command:
-        pyautogui.moveTo(w, 0)
-    elif "bottom left" in command:
-        pyautogui.moveTo(0, h)
-    elif "bottom right" in command:
-        pyautogui.moveTo(w, h)
-    elif "center" in command:
-        pyautogui.moveTo(w // 2, h // 2)
-    else:
-        pyautogui.moveTo(w // 2, h // 2)
 
 # -----------------------
 # SMART AI-BASED COMMAND DETECTION (FAST)
@@ -564,66 +413,45 @@ def handle_clip_live(command, url=None, video_format=None, video_minutes=None):
 
 
 # -----------------------
-# SMART REMINDER - Natural language time parsing
+# REMINDERS AND CALENDAR
 # -----------------------
+def ask_when(command, question="When should I remind you?"):
+    """(time, what) from the command; asks for the time if none was said. time is None if there still isn't one."""
+    import when
+    time_said, task = when.parse(command)
+    if time_said is None:
+        speak(question)
+        answer = listen() or listen()
+        if answer:
+            time_said = when.parse(answer)[0] or when.parse(f"at {answer}")[0]      # "5" means 5 o'clock
+        if time_said is None:
+            speak("I didn't get a time, so I haven't set anything.")
+            return None, task
+    if time_said <= datetime.now():
+        speak(f"That was {when.describe(time_said)}, so I haven't set anything.")
+        return None, task
+    return time_said, task
+
+
 def smart_handle_reminder(command):
-    """Handle reminders with natural language like 'remind me at 3pm' or 'in 2 hours'"""
-    from ai import ask_ai_text
-    from dateutil import parser
-    from datetime import datetime, timedelta
-    import time as time_module
-    
-    # Extract reminder details using AI
-    prompt = f"""Extract reminder details from this command:
-"{command}"
-
-Respond in format: TIME:value|TEXT:what to remind about
-
-Examples:
-- "remind me at 3pm to take medicine" → TIME:3pm|TEXT:take medicine
-- "remind me in 2 hours to call mom" → TIME:in 2 hours|TEXT:call mom
-- "reminder tomorrow at 9am about meeting" → TIME:tomorrow at 9am|TEXT:meeting
-
-Respond ONLY with TIME:value|TEXT:value format."""
-    
-    try:
-        response = ask_ai_text(prompt).strip()
-        if "TIME:" in response and "TEXT:" in response:
-            parts = response.split("|")
-            time_str = parts[0].replace("TIME:", "").strip()
-            reminder_text = parts[1].replace("TEXT:", "").strip()
-            
-            # Parse the time using dateutil
-            try:
-                # Try to parse as natural language
-                target_time = parser.parse(time_str, fuzzy=True)
-                now = datetime.now()
-                
-                if target_time < now:
-                    # Parsed time already passed today -> next day (timedelta is safe at month end)
-                    target_time = target_time + timedelta(days=1)
-                
-                wait_seconds = (target_time - now).total_seconds()
-                
-                if wait_seconds > 0:
-                    speak(f"Reminder set for {time_str}")
-                    
-                    # Background thread for reminder
-                    def remind():
-                        time_module.sleep(wait_seconds)
-                        speak(f"Reminder: {reminder_text}")
-                    
-                    threading.Thread(target=remind, daemon=True).start()
-                    return True
-            except:
-                pass
-    except:
-        pass
-    
-    # Fallback: use basic reminder
-    speak("I'll set a reminder for you")
-    create_reminder(command)
-    return True
+    """Set, list or cancel reminders: 'remind me at 3pm to take medicine', 'what are my reminders'"""
+    if not CALENDAR_AVAILABLE:
+        speak("My reminders aren't working right now.")
+        return
+    if re.search(r"^(?:please )?(?:cancel|delete|remove|clear)\b.*\b(?:reminders?|alarms?|timers?)\b", command):
+        about = re.search(r"\b(?:about|to|for)\s+(.+)", command)
+        every = re.search(r"\ball\b|\breminders\b", command)
+        speak_and_ui(calendar_manager.cancel_reminders(about.group(1) if about else "all" if every else ""))
+        return
+    if re.search(r"\b(?:what|which|list|show|read|any|do i have)\b.*\b(?:reminders|alarms|timers)\b", command):
+        speak_and_ui(calendar_manager.list_reminders())
+        return
+    when_due, task = ask_when(command)
+    if when_due:
+        reply = calendar_manager.add_reminder(task, when_due)
+        if re.search(r"\b(?:every|daily|weekly)\b", command):
+            reply += " Just this once: I can't repeat reminders yet."
+        speak_and_ui(reply)
 
 # -----------------------
 # EMAIL CHECK - Smart email checking
@@ -648,14 +476,10 @@ def check_emails_smart():
         return False
 
 # -----------------------
-# SMART EMAIL COMPOSER - AI-powered email generation
-# -----------------------
-# -----------------------
 # AI-POWERED EMAIL SYSTEM  
 # -----------------------
 def send_email_ai(command):
     """AI-powered email sending - extract recipient and compose via AI with tone customization"""
-    from ai import ask_ai_text
     
     try:
         speak("Send email - understood. I need a few details")
@@ -751,22 +575,6 @@ SUBJECT: [write subject here]
         traceback.print_exc()
         speak(f"Error: {str(e)[:50]}")
 
-# -----------------------
-# SMART NEWS READER - Read news through audio
-# -----------------------  
-def smart_read_news(query="general"):
-    """Fetch news and read it through audio with browser"""
-    try:
-        speak(f"Fetching latest news about {query}. Opening news websites now")
-        print(f"[NEWS] Fetching: {query}")
-        
-        # Use the proper news function
-        from actions import news_with_browser
-        news_with_browser(query)
-        
-    except Exception as e:
-        print(f"[NEWS ERROR] {e}")
-        speak(f"Could not fetch news. {str(e)[:30]}")
 
 # -----------------------
 # MAIN EXECUTION (AI BRAIN)
@@ -777,8 +585,8 @@ def execute(command):
     command = command.lower().strip()
     print(f"\n[EXECUTE] Processing: {command}")
 
-    if command == "stop":
-        print("[CONTROL] Bare stop received; shutting down JARVIS")
+    if command in ("stop", "quit", "exit"):
+        print(f"[CONTROL] Bare {command} received; shutting down JARVIS")
         force_shutdown()
         return
     # Instant commands (apps, windows, volume, time, directions...): no AI call needed
@@ -855,7 +663,6 @@ def execute(command):
                 search_query = command.replace("open", "").replace("visit", "").replace("browse", "").replace("show me", "").strip()
                 if search_query:
                     google_url = f"https://www.google.com/search?q={search_query.replace(' ', '+')}"
-                    pass  # webbrowser imported at top of file
                     webbrowser.open(google_url, new=1)
                     speak(f"Searching for {search_query}")
                 else:
@@ -949,7 +756,6 @@ def execute(command):
         try:
             # "start today's youtube workflow with 3 videos": trending scan -> clip -> captions ->
             # uploads scheduled at the next peak times (not published instantly)
-            from datetime import datetime
             from daily import run_daily_clips, publish_schedule, _acquire_lock, _release_lock
             from keyword_intents import video_count
             from video_format import resolve as resolve_format, from_command, spec as format_spec
@@ -1195,28 +1001,6 @@ def execute(command):
         return
 
     # -----------------------
-    # 📈 STOCK
-    # -----------------------
-    if intent == "stock":
-        try:
-            stock_price = get_stock_price(target)
-            speak(stock_price)
-        except:
-            speak(f"Could not fetch stock price for {target}")
-        return
-
-    # -----------------------
-    # 🛒 SHOPPING
-    # -----------------------
-    if intent == "buy":
-        try:
-            search_product(target)
-            speak(f"Showing shopping options for {target}")
-        except:
-            speak(f"Could not search for {target}")
-        return
-
-    # -----------------------
     # 🌍 LIVE NEWS - With video clips from websites
     # -----------------------
     if intent == "news":
@@ -1232,7 +1016,6 @@ def execute(command):
             print(f"[NEWS] Fallback mode")
             speak(f"Opening news websites about {target if target else 'general news'}")
             try:
-                pass  # webbrowser imported at top of file
                 webbrowser.open("https://www.reddit.com/r/news/", new=1)
                 webbrowser.open("https://bbc.com/news", new=1)
             except:
@@ -1507,7 +1290,16 @@ def execute(command):
                     speak("Invalid alert ID")
             
             else:
-                # Create new alert
+                # "alert me in 10 minutes to check the oven" needs no questions
+                import when
+                due, alert_title = when.parse(command)
+                if due and due > datetime.now():
+                    alert_title = alert_title or "Time's up"
+                    alerts_manager.create_alert(alert_title, "reminder", (due - datetime.now()).total_seconds() / 60)
+                    speak(f"Alert set, {when.describe(due)}: {alert_title}")
+                    log_alert_event("Alert Created", f"{alert_title} {when.describe(due)}")
+                    return
+                # Otherwise ask
                 speak("What should the alert say?")
                 alert_title = input("Alert title: ").strip()
                 
@@ -1556,21 +1348,12 @@ def execute(command):
     # -----------------------
     if intent == "restaurant":
         try:
-            from agi_improved import find_restaurants, open_restaurants_in_browser
+            from agi_improved import find_restaurants
             speak("Finding the best restaurants near you...")
-            location_display = CURRENT_LOCATION.split(',')[0] if isinstance(CURRENT_LOCATION, str) else CURRENT_LOCATION.get('city', 'your location')
-            print(f"[RESTAURANT] Searching in {location_display}...")
-            restaurants = find_restaurants(cuisine=target if target else "", location=CURRENT_LOCATION)
-            if restaurants:
-                for i, r in enumerate(restaurants[:3], 1):
-                    print(f"[RESTAURANT] {i}. {r}")
-                    speak(f"Option {i}: {r}")
-                open_restaurants_in_browser(restaurants)
+            if find_restaurants(cuisine=target if target else "", location=CURRENT_LOCATION):
                 speak("I've opened restaurants on Google Maps for you")
             else:
-                speak("No restaurants found. Let me open Google Maps for you.")
-                pass  # webbrowser imported at top of file
-                webbrowser.open("https://www.google.com/maps/search/restaurants/")
+                speak("I couldn't open the restaurant search")
         except ImportError:
             speak("Restaurant finder not available yet")
         except Exception as e:
@@ -1649,10 +1432,6 @@ def execute(command):
         try:
             print("[TODO] Processing todo command")
             
-            # Smart sentence detection
-            detected = detect_sentence_intent(command)
-            todo_detections = [d for d in detected if 'todo' in d['feature'] or 'task' in command.lower()]
-            
             if "add" in command or "new" in command:
                 # Extract context from sentence
                 context = extract_context_from_sentence(command, 'todo')
@@ -1664,12 +1443,10 @@ def execute(command):
                 response = todo_manager.list_tasks()
                 
             elif "complete" in command or "done" in command:
-                import re
                 nums = re.findall(r'\d+', command)
                 response = todo_manager.complete_task(nums[0]) if nums else "Which task number?"
                 
             elif "delete" in command or "remove" in command:
-                import re
                 nums = re.findall(r'\d+', command)
                 response = todo_manager.delete_task(nums[0]) if nums else "Which task number?"
             else:
@@ -1684,22 +1461,13 @@ def execute(command):
         try:
             print("[CALENDAR] Processing calendar command")
             
-            # Smart sentence detection
-            detected = detect_sentence_intent(command)
-            calendar_detections = [d for d in detected if 'calendar' in d['feature'] or 'remind' in d['feature']]
-            
-            if "add" in command or "schedule" in command or "event" in command:
-                event_title = command.replace("add", "").replace("event", "").replace("schedule", "").strip()
-                response = calendar_manager.add_event(event_title, "Soon")
-                
-            elif "list" in command or "show" in command:
+            if re.search(r"\b(?:what|whats|what's|list|show|read|any|anything|do i have)\b", command):
                 response = calendar_manager.list_events()
-                
-            elif "remind" in command and "in" in command:
-                context = extract_context_from_sentence(command, 'remind')
-                minutes = context.get('time_value', '30')
-                task = context.get('task', 'reminder')
-                response = calendar_manager.remind_me_in(task, minutes)
+            elif re.search(r"\b(?:add|schedule|event|meeting|appointment|put|book|remind)\b", command):
+                when_due, title = ask_when(command, "When is it?")
+                if not when_due:
+                    return
+                response = calendar_manager.add_event(title or "event", when_due)
             else:
                 response = calendar_manager.list_events()
             speak_and_ui(response)
@@ -1711,10 +1479,6 @@ def execute(command):
     if intent == "expense" and EXPENSE_AVAILABLE:
         try:
             print("[EXPENSE] Processing expense command")
-            
-            # Smart sentence detection
-            detected = detect_sentence_intent(command)
-            expense_detections = [d for d in detected if 'expense' in d['feature']]
             
             if "add" in command or "log" in command or "spent" in command:
                 # Extract context from sentence
@@ -1763,19 +1527,21 @@ def execute(command):
     if intent == "media" and MEDIA_AVAILABLE:
         try:
             print("[MEDIA] Processing media command")
-            if "download" in command and "video" in command:
-                url = command.replace("download", "").replace("video", "").strip()
-                response = media_handler.download_video(url if url else "https://youtube.com")
-            elif "download" in command and "audio" in command:
-                url = command.replace("download", "").replace("audio", "").strip()
-                response = media_handler.download_audio(url if url else "https://youtube.com")
+            if "qr" in command:
+                response = media_handler.generate_qr(original_command)
             elif "convert" in command or "format" in command:
-                response = media_handler.convert_audio("input.mp3", "mp4")
-            elif "qr" in command:
-                data = command.replace("qr", "").replace("code", "").strip()
-                response = media_handler.generate_qr(data if data else "https://example.com")
+                response = media_handler.convert(command)
+            elif "download" in command:
+                audio = bool(re.search(r"\b(?:audio|mp3|song|music|sound)\b", command))
+                link = media_handler.link(original_command)
+                if link:
+                    # In the background, so you can keep talking to JARVIS
+                    threading.Thread(target=lambda: speak(media_handler.download(link, audio)), daemon=True).start()
+                    response = f"Downloading the {'audio' if audio else 'video'}. I'll tell you when it's done."
+                else:
+                    response = "Copy the video's link first, then say download this video."
             else:
-                response = "Media handler ready. Say: download video, download audio, convert, or generate QR code"
+                response = "I can download a video or its audio, convert a file, or make a QR code."
             speak_and_ui(response)
         except Exception as e:
             speak_and_ui(f"Media handling error: {str(e)}")
@@ -1785,20 +1551,18 @@ def execute(command):
     if intent == "developer" and DEVELOPER_TOOLS_AVAILABLE:
         try:
             print("[DEVELOPER] Processing developer command")
-            if "explain" in command:
-                code = command.replace("explain", "").strip()
-                response = developer_tools.explain_code(code)
-            elif "api" in command or "test" in command:
-                response = developer_tools.test_api("https://api.example.com")
-            elif "git" in command:
-                git_cmd = command.replace("git", "").strip()
-                response = developer_tools.git_command(git_cmd if git_cmd else "status")
+            if "format" in command:
+                response = developer_tools.format_code()
             elif "error" in command or "syntax" in command:
-                response = developer_tools.find_syntax_errors("main.py")
-            elif "format" in command:
-                response = developer_tools.format_code("code_here")
+                response = developer_tools.find_syntax_errors()
+            elif re.search(r"\b(?:debug|bugs?|fix|check)\b", command):
+                response = developer_tools.debug_code()
+            elif re.search(r"\bgit\b", command):
+                response = developer_tools.git_command(command.replace("git", "").strip() or "status")
+            elif re.search(r"\bapi\b", command) or "test" in command:
+                response = developer_tools.test_api(original_command)
             else:
-                response = developer_tools.explain_code("General coding help")
+                response = developer_tools.explain_code(original_command)
             speak_and_ui(response)
         except Exception as e:
             speak_and_ui(f"Developer tools error: {str(e)}")
@@ -1809,42 +1573,26 @@ def execute(command):
         try:
             print("[AI/ML] Processing AI/ML command")
             
-            # Smart sentence detection
-            detected = detect_sentence_intent(command)
-            aiml_detections = [d for d in detected if d['category'] == 'aiml']
-            
-            if "sentiment" in command:
-                context = extract_context_from_sentence(command, 'sentiment')
-                text = context.get('text', command.replace("sentiment", "").strip())
-                response = ai_features.analyze_sentiment(text if text else "Great day today")
-                
-            elif "spam" in command or "detect" in command:
-                context = extract_context_from_sentence(command, 'spam')
-                text = context.get('text', command.replace("spam", "").replace("detect", "").strip())
-                response = ai_features.detect_spam(text if text else "Buy now limited time offer")
-                
-            elif "translate" in command:
-                context = extract_context_from_sentence(command, 'translate')
-                text = context.get('text', '')
-                language = context.get('language', 'spanish')
-                response = ai_features.translate_text(text if text else "Hello", language)
-                
-            elif "image" in command or "recognize" in command:
-                response = ai_features.image_recognition("image.jpg")
+            if "translate" in command or re.search(r"\bhow (?:do|would) (?:you|i|we) say\b", command):
+                response = ai_features.translate_text(original_command)
+            elif re.search(r"\b(?:image|picture|photo|screen|recogni[sz]e)\b", command):
+                response = ai_features.image_recognition(command)
+            elif re.search(r"\b(?:spam|scam)\b", command):
+                response = ai_features.detect_spam(original_command)
             else:
-                response = ai_features.analyze_sentiment("I'm excited!")
+                response = ai_features.analyze_sentiment(original_command)
             speak_and_ui(response)
         except Exception as e:
             speak_and_ui(f"AI/ML error: {str(e)}")
         return
     
     # 📞 COMMUNICATION
-    if intent == "communication" and COMMUNICATION_AVAILABLE:
+    if intent == "communication":
         try:
             print("[COMMUNICATION] Processing communication command")
             if "whatsapp" in command or "message" in command:
                 # Opens WhatsApp with the text filled in; you pick the person and press send.
-                said = re.search(r"\b(?:saying|that says|message)\s+(.+)", command)
+                said = re.search(r"\b(?:saying|that says)\s+(.+)", command) or re.search(r"\bmessage\s+(.+)", command)
                 os.startfile("whatsapp://send?text=" + quote(said.group(1) if said else ""))
                 response = "WhatsApp is open. Pick who to send it to."
             else:
@@ -1865,7 +1613,7 @@ def execute(command):
                 desktop_control.keys("win+alt+r")      # Windows Game Bar: same keys stop it
                 response = "I've asked Windows to start recording. Say screen record again to stop."
             elif "backup" in command:
-                response = "I can't make backups yet."
+                response = system_features.backup()
             elif "disk" in command or "space" in command:
                 response = system_features.get_disk_space()
             elif "process" in command:
@@ -1882,10 +1630,6 @@ def execute(command):
         try:
             print("[WEBSITE BUILDER] Processing website builder command")
             
-            # Extract context from sentence
-            detected = detect_sentence_intent(command)
-            detections = [d for d in detected if d['category'] == 'website']
-            
             # Detect theme from keywords
             theme = 'clean'
             if 'cars' in command.lower() or 'car' in command.lower():
@@ -1894,7 +1638,7 @@ def execute(command):
                 theme = 'tech'
             elif 'business' in command.lower():
                 theme = 'business'
-            elif 'creative' in command.lower() or 'creative' in command.lower():
+            elif 'creative' in command.lower():
                 theme = 'creative'
             elif 'nature' in command.lower() or 'green' in command.lower():
                 theme = 'nature'
@@ -1951,25 +1695,6 @@ def execute(command):
             print(f"[WEBSITE BUILDER ERROR] {e}")
         return
     
-    # Handle "yes" confirmation for website builder
-    if ("yes" in command or "confirm" in command or "create" in command) and website_builder_pro.awaiting_confirmation:
-        try:
-            print("[WEBSITE] Creating from pending confirmation")
-            for project_name, project_type in website_builder_pro.awaiting_confirmation.items():
-                if project_type == "website":
-                    response = website_builder_pro.create_website(project_name, "Welcome to my website!", theme='clean')
-                elif project_type == "app_todo":
-                    response = website_builder_pro.create_website(project_name, "Todo app for productivity", theme='tech')
-                elif project_type == "app_calculator":
-                    response = website_builder_pro.create_website("Calculator", "Advanced calculator", theme='tech')
-                
-                speak_and_ui(response)
-                website_builder_pro.awaiting_confirmation.clear()
-                return
-        except Exception as e:
-            speak_and_ui(f"Website creation error: {str(e)}")
-            return
-
     # ---------
     # 🛑 STOP SYSTEM - Shutdown all processes
     # ---------
@@ -2002,8 +1727,6 @@ def execute(command):
             "sorry": "No problem, it happens.",
             "bye": "Goodbye. See you later.",
             "goodbye": "Goodbye. See you later.",
-            "quit": "Shutting down. Goodbye.",
-            "exit": "Shutting down. Goodbye.",
         }
         
         # Check if it's a simple acknowledgment
@@ -2019,7 +1742,7 @@ def execute(command):
         response = ask_ai_text(command)
         
         # Handle failed Groq responses
-        if not response or response is None:
+        if not response:
             print("[GROQ] FAILED - using fallback response")
             response = f"I understand you asked about '{command}'. Let me search for more information on that."
         elif response.strip() == "":
@@ -2035,12 +1758,6 @@ def execute(command):
         print(f"[GROQ] Response: {response[:80]}...")
         speak_and_ui(response)
         
-        # Log to learning system
-        try:
-            agi_engine.add_to_history(command, response)
-        except:
-            pass  # Ignore if history tracking fails
-        
         if ML_AVAILABLE:
             try:
                 learner.log_command(command, category="groq_fallback", response_type="text", success=True)
@@ -2053,7 +1770,6 @@ def execute(command):
             return
         print("[WEB] Opening relevant websites in Chrome...")
         try:
-            pass  # webbrowser imported at top of file
             
             search_query = command.replace(" ", "+").lower()
             
@@ -2078,7 +1794,6 @@ def execute(command):
 # -----------------------
 # THREADS
 # -----------------------
-threading.Thread(target=stop_listener, daemon=True).start()
 
 
 def _plan_on_open():

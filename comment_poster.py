@@ -14,11 +14,9 @@ from __future__ import annotations
 
 import argparse
 import os
-import threading
 
 import db
 
-CHECK_EVERY_SECONDS = 15 * 60
 
 
 def post_due_comments(uploader=None) -> int:
@@ -63,23 +61,6 @@ def queue_status() -> str:
         rows = connection.execute(
             "SELECT status, COUNT(*) AS n FROM pending_comments GROUP BY status").fetchall()
     return ", ".join(f"{row['n']} {row['status']}" for row in rows) or "no comments queued"
-
-
-def start_background(stop_event: threading.Event | None = None) -> threading.Thread:
-    """Check for due comments now and every 15 minutes while the app runs."""
-    stop_event = stop_event or threading.Event()
-
-    def loop():
-        while not stop_event.is_set():
-            try:
-                post_due_comments()
-            except Exception as error:
-                print(f"[COMMENTS] Background check failed: {error}")
-            stop_event.wait(CHECK_EVERY_SECONDS)
-
-    thread = threading.Thread(target=loop, name="comment-poster", daemon=True)
-    thread.start()
-    return thread
 
 
 if __name__ == "__main__":

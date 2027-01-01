@@ -1,150 +1,144 @@
 """
-JARVIS Calendar Manager - Voice-controlled scheduling with actual reminders
+JARVIS Calendar Manager - events and reminders, saved on disk so they survive a restart.
+
+Reminders go off while JARVIS is open. One that came due while it was closed is read out the next time it opens.
 """
 
 import json
 import os
+import re
 import threading
 import time
-import subprocess
 from datetime import datetime, timedelta
+
+from when import describe
 
 CALENDAR_FILE = 'calendar_events.json'
 
+
+def _time_of(event):
+    try:
+        return datetime.fromisoformat(event['time'])
+    except (KeyError, TypeError, ValueError):
+        return None                  # events from older versions have "Soon" here
+
+
 class CalendarManager:
     def __init__(self):
+        self.lock = threading.RLock()
         self.events = self.load_events()
-        self.monitor_thread = None
-        self.monitoring = False
-        self.start_reminder_monitor()
-    
+        threading.Thread(target=self._monitor_reminders, daemon=True).start()
+
     def load_events(self):
         if os.path.exists(CALENDAR_FILE):
             try:
-                with open(CALENDAR_FILE, 'r') as f:
+                with open(CALENDAR_FILE, 'r', encoding='utf-8') as f:
                     return json.load(f)
-            except:
-                return {'events': []}
+            except (OSError, ValueError) as e:
+                print(f"[CALENDAR] Could not read {CALENDAR_FILE}: {e}")
         return {'events': []}
-    
+
     def save_events(self):
-        with open(CALENDAR_FILE, 'w') as f:
+        with open(CALENDAR_FILE, 'w', encoding='utf-8') as f:
             json.dump(self.events, f, indent=2)
-    
-    def add_event(self, title, time_str, description=''):
-        """Add calendar event"""
-        event = {
-            'title': title,
-            'time': time_str,
-            'description': description,
-            'created': datetime.now().isoformat(),
-            'reminder_sent': False
-        }
-        self.events['events'].append(event)
-        self.save_events()
-        return f"📅 Event scheduled: {title} at {time_str}"
-    
+
+    def _add(self, title, when, kind):
+        with self.lock:
+            self.events['events'].append({
+                'title': title, 'time': when.isoformat(), 'description': '', 'kind': kind,
+                'created': datetime.now().isoformat(), 'reminder_sent': False})
+            self.save_events()
+
+    def add_event(self, title, when):
+        self._add(title, when, 'event')
+        return f"Added to your calendar: {title}, {describe(when)}."
+
+    def add_reminder(self, task, when):
+        self._add(task or "your reminder", when, 'reminder')
+        return f"Okay, I'll remind you {describe(when)}{' to ' + task if task else ''}."
+
+    def upcoming(self, days=None, kind=None):
+        """Events that have not happened yet, soonest first"""
+        until = datetime.now() + timedelta(days=days) if days else datetime.max
+        found = [(when, e) for e in self.events['events'] if not e.get('reminder_sent')
+                 and (when := _time_of(e)) and when <= until and (kind is None or e.get('kind') == kind)]
+        return sorted(found, key=lambda pair: pair[0])
+
     def list_events(self, days=7):
         """Show upcoming events"""
-        if not self.events['events']:
-            return "No events scheduled"
-        
-        event_list = f"Your calendar (Next {days} days):\n"
-        for i, event in enumerate(self.events['events'], 1):
-            event_list += f"{i}. {event['title']} - {event['time']}\n"
-            if event['description']:
-                event_list += f"   📝 {event['description']}\n"
-        return event_list
-    
-    def delete_event(self, event_num):
-        """Delete event"""
-        try:
-            event = self.events['events'].pop(int(event_num) - 1)
+        found = self.upcoming(days)
+        undated = [e['title'] for e in self.events['events'] if _time_of(e) is None]
+        if not found and not undated:
+            return f"Nothing on your calendar for the next {days} days."
+        lines = [f"{e['title']}, {describe(when)}." for when, e in found]
+        lines += [f"{title}, with no time set." for title in undated]
+        return "\n".join(lines)
+
+    def list_reminders(self):
+        found = self.upcoming(kind='reminder')
+        if not found:
+            return "You have no reminders set."
+        return f"You have {len(found)} reminder{'s' if len(found) > 1 else ''}.\n" + \
+            "\n".join(f"{e['title']}, {describe(when)}." for when, e in found)
+
+    def cancel_reminders(self, about=""):
+        """Cancel the reminders whose text contains every word of `about`; with one reminder set, just that one"""
+        with self.lock:
+            found = [e for _, e in self.upcoming(kind='reminder')]
+            if not found:
+                return "You have no reminders set."
+            words = re.findall(r"\w+", about.lower())
+            if words and words != ["all"]:
+                found = [e for e in found if all(w in e['title'].lower() for w in words)]
+                if not found:
+                    return f"I couldn't find a reminder about {about}."
+            elif len(found) > 1 and not words:
+                return "Which one? Say cancel the reminder about, and then what it's for. Or cancel all reminders."
+            self.events['events'] = [e for e in self.events['events'] if not any(e is x for x in found)]
             self.save_events()
-            return f"🗑️ Deleted: {event['title']}"
-        except:
-            return "Event not found"
-    
-    def remind_me_in(self, task, minutes):
-        """Set reminder for later"""
-        remind_time = (datetime.now() + timedelta(minutes=int(minutes))).isoformat()
-        return self.add_event(f"Reminder: {task}", remind_time)
-    
-    def start_reminder_monitor(self):
-        """Start background thread to check and trigger reminders"""
-        if self.monitoring:
-            return
-        self.monitoring = True
-        self.monitor_thread = threading.Thread(target=self._monitor_reminders, daemon=True)
-        self.monitor_thread.start()
-    
-    def stop_reminder_monitor(self):
-        """Stop the reminder monitor"""
-        self.monitoring = False
-    
+        return f"Cancelled: {', '.join(e['title'] for e in found)}."
+
     def _monitor_reminders(self):
-        """Background thread that checks for due reminders"""
-        while self.monitoring:
+        """Background thread that checks for due reminders while JARVIS is open"""
+        while True:
             try:
-                now = datetime.now()
-                
-                for event in self.events.get('events', []):
-                    if event.get('reminder_sent'):
-                        continue
-                    
-                    try:
-                        event_time = datetime.fromisoformat(event['time'])
-                        
-                        # Check if reminder time has passed
-                        if now >= event_time and not event.get('reminder_sent'):
-                            self._trigger_reminder(event)
-                            event['reminder_sent'] = True
-                            self.save_events()
-                    except:
-                        pass
-                
-                time.sleep(10)  # Check every 10 seconds
+                self.check_due()
             except Exception as e:
                 print(f"[REMINDER ERROR] {e}")
-                time.sleep(10)
-    
-    def _trigger_reminder(self, event):
-        """Actually trigger the reminder with Windows notification and sound"""
-        title = event.get('title', 'Reminder')
-        description = event.get('description', '')
-        
-        print(f"\n🔔 REMINDER ALERT: {title}")
-        if description:
-            print(f"   Details: {description}")
-        print()
-        
-        # Windows notification
+            time.sleep(2)
+
+    def check_due(self, now=None):
+        now = now or datetime.now()
+        with self.lock:
+            due = [(when, e) for when, e in self.upcoming() if when <= now]
+            for _, event in due:
+                event['reminder_sent'] = True
+            if due:
+                self.save_events()
+        for when, event in due:
+            self._trigger_reminder(event['title'], when, late=now - when > timedelta(minutes=2))
+
+    def _trigger_reminder(self, title, when, late=False):
+        """Windows notification, a beep, and JARVIS says it"""
+        title = re.sub(r"^Reminder: ", "", title)
+        message = f"You missed a reminder from {describe(when).removeprefix('on ')}: {title}" if late \
+            else f"Reminder: {title}"
+        print(f"\n🔔 {message}\n")
+
         try:
             from win10toast import ToastNotifier
-            notifier = ToastNotifier()
-            notifier.show_toast(
-                title="JARVIS REMINDER",
-                msg=f"{title}\n{description}",
-                duration=10,
-                threaded=True
-            )
-        except:
-            pass
-        
-        # Play sound
+            ToastNotifier().show_toast(title="JARVIS REMINDER", msg=message, duration=10, threaded=True)
+        except Exception as e:
+            print(f"[REMINDER] No Windows notification: {type(e).__name__}")
         try:
             import winsound
-            winsound.Beep(1000, 500)  # 1000 Hz for 500ms
+            winsound.Beep(1000, 500)
             time.sleep(0.2)
             winsound.Beep(1000, 500)
-        except:
-            pass
-        
-        # Also speak the reminder
-        try:
-            from utils import speak
-            speak(f"Reminder: {title}")
-        except:
-            pass
+        except Exception:
+            pass                     # no sound device; it is still spoken and on screen
+        from utils import speak
+        speak(message)
+
 
 calendar_manager = CalendarManager()

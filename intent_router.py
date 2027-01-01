@@ -59,7 +59,7 @@ INTENTS = {
     "project_starter": "Start a new coding project. target = project name.",
     "website_builder": "Build a website or web app.",
     "developer": "Developer tools: debug, format or explain code, git, API tests.",
-    "aiml": "Sentiment analysis, translation, spam check, image recognition.",
+    "aiml": "Sentiment analysis, translation, spam check, image recognition (what is in this picture / on my screen).",
     "media": "Download / convert media, QR codes.",
     "communication": "SMS, WhatsApp, calls, social posts.",
     "entertainment": "Jokes on request, trivia, riddles, games, meditation.",
@@ -284,9 +284,33 @@ def _call_groq(prompt):
     return None
 
 
+# Phrases that can only mean one feature. The AI tends to call these "chat", and matching them saves a request.
+_CERTAIN = [(intent, re.compile(pattern)) for intent, pattern in (
+    ("reminder", r"remind me (?:in|at|on|to|about|today|tonight|tomorrow|this|next|every)\b|wake me up\b"
+                 r"|set (?:an? |the )?(?:[\w ]+ )?(?:alarm|reminder|timer)\b"
+                 r"|(?:what are|show|list|read|cancel|delete|remove|clear)\b.*\b(?:reminders?|alarms?|timers?)$"
+                 r"|(?:cancel|delete|remove) (?:the|my) (?:reminder|alarm|timer)\b"),
+    ("aiml", r"translate\b|how (?:do|would) (?:you|i|we) say .+ in \w+$|is (?:this|that|it) (?:\w+ )?(?:spam|a scam|scam)$"
+             r"|(?:whats|what is|describe)(?: in| on)? (?:this|that|the|my) (?:picture|image|photo|screen)$"
+             r"|(?:whats|what is) the (?:sentiment|tone) of\b"),
+    ("developer", r"(?:explain|debug|format|fix|check) (?:this|that|my|the) code\b|debug (?:this|that)$"),
+    ("media", r"(?:make|create|generate) (?:an? |the )?qr\b"),
+    ("entertainment", r"(?:lets )?(?:play )?(?:twenty|20) questions$|(?:lets )?play (?:word (?:game|chain)|trivia)$"),
+)]
+
+
+def _certain(command):
+    c = re.sub(r"[^\w ]", "", (command or "").lower())
+    c = re.sub(r"^(?:(?:hey|ok|okay|jarvis|please|can you|could you) )+", "", re.sub(r"\s+", " ", c).strip())
+    return next((intent for intent, pattern in _CERTAIN if pattern.match(c)), None)
+
+
 def route(command):
     """Return a routing dict, or None if the AI router is unavailable."""
     try:
+        if intent := _certain(command):
+            return {"intent": intent, "target": "", "confidence": 1.0, "open_browser": False,
+                    "video_format": "", "quick_reply": "", "source": "fast"}
         if not enabled():
             return None
         norm = _norm(command)
