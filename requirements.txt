@@ -35,5 +35,12 @@ pyperclip>=1.8          # "explain this code", "translate this"
 opencv-python>=4.8      # QR codes
 black>=24.0             # "format this code"
 
+# Desktop robot (JARVIS.pyw)
+PySide6>=6.8
+pywin32>=306; sys_platform == "win32"
+pandas>=2.0             # CSV files you drop on him
+pypdf>=4.0              # PDF files
+python-docx>=1.1        # Word files
+
 # Tests
 pytest>=8.0

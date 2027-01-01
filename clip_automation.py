@@ -364,6 +364,9 @@ def create_and_upload_clips_from_video(video_url, num_clips=2, clip_duration=30,
 
         uploaded_clips = []
         for i, moment in enumerate(moments):
+            if job_status.cancelled():
+                print("[CLIPS] Cancelled")
+                break
             start_time = float(moment["start"])
             end_time = min(float(moment["end"]), float(video_duration))
             length = end_time - start_time
@@ -440,6 +443,9 @@ def create_and_upload_clips_from_video(video_url, num_clips=2, clip_duration=30,
                 job_status.clip(status_number, status="saved", detail="Uploader unavailable; saved locally")
                 continue
 
+            if job_status.cancelled():
+                print(f"[CLIPS] Cancelled before the upload. Saved locally: {clip_path}")
+                break
             publish_at = publish_times[i] if publish_times and i < len(publish_times) else None
             try:
                 job_status.clip(status_number, status="uploading", title=cap.get("title", ""),

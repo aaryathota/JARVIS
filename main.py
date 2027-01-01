@@ -23,11 +23,14 @@ except Exception as _router_error:
     print(f"[WARNING] AI intent router not available: {_router_error}")
     ROUTER_AVAILABLE = False
 from actions import *
-from memory import remember, recall
+import long_memory
 from utils import speak
 import desktop_control
 import navigation
 import quick_commands
+import skills
+import jarvis_events
+import instance
 from control import clear_cancel, request_cancel, shutdown_event
 from smart_messages import (
     should_open_notepad, open_notepad_for_dictation, 
@@ -216,6 +219,9 @@ except Exception as e:
 # -----------------------
 # SHUTDOWN
 # -----------------------
+on_shutdown = None
+
+
 def force_shutdown():
     """Stop listening and end this JARVIS process"""
     global RUNNING
@@ -227,6 +233,10 @@ def force_shutdown():
         stop_listening()
     except Exception:
         pass
+
+    if on_shutdown:                  # the desktop robot closes its windows and tray icon first
+        on_shutdown()
+        return
 
     # End only THIS JARVIS process. Never kill other programs: an earlier version
     #    ran `taskkill /IM python.exe` and `taskkill /IM audiodg.exe`, which killed every
@@ -240,7 +250,6 @@ def signal_handler(sig, frame):
     print("\n[SIGNAL CAUGHT] Ctrl+C detected - forcing shutdown...")
     force_shutdown()
 
-signal.signal(signal.SIGINT, signal_handler)
 
 # 🔥 SYSTEM CONTROL
 RUNNING = True
@@ -597,6 +606,9 @@ def execute(command):
             except Exception:
                 pass
         return
+    # Screen, memory, files, deep research
+    if skills.handle(original_command, speak_and_ui):
+        return
     if command.startswith("stop "):
         target = command[5:].strip()
         request_cancel()
@@ -623,6 +635,7 @@ def execute(command):
     # Overheard talk that wasn't meant for JARVIS: say nothing and don't save it
     if intent_data.get("intent") == "ignore":
         print("[IGNORED] Not meant for JARVIS")
+        jarvis_events.emit("intent", name="ignore")
         return
 
     # Track command execution for ML learning
@@ -647,6 +660,7 @@ def execute(command):
     intent = intent_data.get("intent", "").lower()
     target = intent_data.get("target", "")
     print(f"[EXECUTE] Intent detected: {intent}")
+    jarvis_events.emit("intent", name=intent)
 
     # -----------------------
     # 🌐 WEBSITE / SEARCH - SMART CONTEXT-AWARE OPENING
@@ -836,8 +850,12 @@ def execute(command):
             minutes = choose_video_minutes(command) if fmt == "video" else None
             fspec = format_spec(fmt, minutes)
             print(f"[SHORTS] Format: {fspec['label']}" + (f" of about {minutes:g} min" if minutes else ""))
-            speak("Would you like to paste a video link, or should I scan your permitted channels and run the daily workflow?")
-            choice = (listen() or input("Type link or daily: ")).strip().lower()
+            link = re.search(r"https?://\S*youtu\.?be\S*", original_command)
+            if link:
+                choice = ""
+            else:
+                speak("Would you like to paste a video link, or should I scan your permitted channels and run the daily workflow?")
+                choice = (listen() or input("Type link or daily: ")).strip().lower()
 
             if choice in {"daily", "scan", "scan youtube", "daily clips"}:
                 count = ask_daily_clip_count()
@@ -850,7 +868,7 @@ def execute(command):
             print("\n" + "="*60)
             print("🎬 YOUTUBE SHORTS CREATOR")
             print("="*60)
-            video_url = input("\n📍 Paste YouTube video URL here: ").strip()
+            video_url = link.group() if link else input("\n📍 Paste YouTube video URL here: ").strip()
             
             if not video_url:
                 speak("No URL provided. Please try again.")
@@ -881,7 +899,7 @@ def execute(command):
                 if not 1 <= num_clips <= 10:
                     num_clips = 2
                     print(f"Using default: 2 clips")
-            except:
+            except ValueError:
                 num_clips = 2
                 print(f"Using default: 2 clips")
             
@@ -946,7 +964,7 @@ def execute(command):
                 if not 1 <= num_clips <= 10:
                     num_clips = 2
                     print(f"Using default: 2 clips")
-            except:
+            except ValueError:
                 num_clips = 2
                 print(f"Using default: 2 clips")
             
@@ -1114,9 +1132,9 @@ def execute(command):
     # -----------------------
     if intent == "memory_save":
         try:
-            data = command.replace("remember", "").replace("save", "").strip()
-            remember("note", data)
-            speak(f"I'll remember that: {data}")
+            data = re.sub(r"^(?:please )?(?:remember|save|note)(?: that| this)?\s+", "", original_command, flags=re.I)
+            speak(f"I'll remember that: {data}" if long_memory.remember(data)
+                  else "I don't save passwords, card numbers or codes.")
         except:
             speak("Could not save to memory")
         return
@@ -1126,9 +1144,8 @@ def execute(command):
     # -----------------------
     if intent == "memory_recall":
         try:
-            memory_data = recall("note")
-            if memory_data:
-                speak(f"You told me: {memory_data}")
+            if long_memory.all_memories():
+                speak_and_ui(ask_ai_text(original_command) or "I couldn't reach the AI just now. Try again in a minute.")
             else:
                 speak("I don't have anything saved")
         except:
@@ -1286,7 +1303,7 @@ def execute(command):
                     alert_id = int(alert_id)
                     alerts_manager.delete_alert(alert_id)
                     speak(f"Alert {alert_id} deleted")
-                except:
+                except ValueError:
                     speak("Invalid alert ID")
             
             else:
@@ -1826,88 +1843,101 @@ def _plan_on_open():
         print(f"[PLAN] Could not run today's plan on startup: {e}")
 
 
-threading.Thread(target=_plan_on_open, name="plan-on-open", daemon=True).start()
-
-# NEW FEATURE THREADS
-if NEW_FEATURES_AVAILABLE:
-    try:
-        # Set speak function for alerts
-        alerts_manager.set_speak_function(speak)
-        # Initialize alert monitoring
-        start_alert_monitor()
-        print("[ALERTS] Alert monitor started")
-    except Exception as e:
-        print(f"[ALERTS WARNING] Could not start alert monitor: {e}")
-    
-    try:
-        # Setup default workflows on first run
-        setup_default_workflows()
-        print("[WORKFLOWS] Default workflows initialized")
-    except Exception as e:
-        print(f"[WORKFLOWS WARNING] Could not setup workflows: {e}")
-    
-    try:
-        # Start dashboard server
-        start_dashboard()
-        print("[DASHBOARD] Dashboard server started at http://localhost:5000")
-    except Exception as e:
-        print(f"[DASHBOARD WARNING] Could not start dashboard: {e}")
-
-# -----------------------
-# START SYSTEM
-# -----------------------
-desktop_control.on_failed = lambda name: speak_and_ui(
-    f"{name} didn't open. If it doesn't open from the Start menu either, it needs reinstalling.")
-desktop_control.warm_up()                                  # installed-app list
-if ROUTER_AVAILABLE:                                       # connect to the AI before the first command
-    threading.Thread(target=intent_router.warm_up, name="router-warm-up", daemon=True).start()
-try:
-    print("\n" + "="*70)
-    print("[SYSTEM] Jarvis AGI Assistant Ready")
-    print("="*70)
-    # Handle location - could be string or dict
-    location_str = CURRENT_LOCATION if isinstance(CURRENT_LOCATION, str) else f"{CURRENT_LOCATION.get('city', 'Unknown')}, {CURRENT_LOCATION.get('country', 'Unknown')}"
-    timezone_str = CURRENT_LOCATION.get('timezone', 'Unknown') if isinstance(CURRENT_LOCATION, dict) else "Asia/Kolkata"
-    print(f"[LOCATION] Detected your location: {location_str}")
-    print(f"[LOCATION] Timezone: {timezone_str}")
-    print(f"[LOCATION] Using this for restaurants, weather, and local recommendations")
-    print("="*70)
-    
-    # Show ML learning status
-    if ML_AVAILABLE:
-        stats = learner.get_learning_progress()
-        print(f"[ML] Learning System Active - {stats.get('total_commands', 0)} commands learned")
-        print(f"[ML] Learning Level: {stats.get('learning_level', 0)}%")
-        if stats.get('total_commands', 0) > 0:
-            print(f"[ML] Your personality: {personalizer.get_personality_summary()}")
-    
-    # Use personalized greeting if available
-    if ML_AVAILABLE and learner.get_learning_progress().get('total_commands', 0) > 10:
-        greeting = personalizer.personalize_greeting()
-        speak_and_ui(greeting)
-    else:
-        speak_and_ui("Hello sir. I am Jarvis, your AI assistant. I've detected your location and I'm ready to help you. Just speak your commands.")
-    print("[STATUS] Listening for commands...")
-    print("[INFO] Just speak - I'll understand and respond immediately")
-    print("[COMMANDS] Email, Reminders, News, Music, Weather, Restaurants, and more!")
-    print("="*70 + "\n")
-    
-    while RUNNING:
+def start_services(run_plan=True):
+    """Everything that runs beside the conversation: today's plan, alerts, dashboard, app list"""
+    if run_plan and not os.getenv("JARVIS_NO_PLAN"):
+        threading.Thread(target=_plan_on_open, name="plan-on-open", daemon=True).start()
+    if NEW_FEATURES_AVAILABLE:
         try:
-            cmd = listen()
-            if cmd and cmd.strip():
-                print(f"→ {cmd}")
-                process_audio(cmd)
-        except KeyboardInterrupt:
-            RUNNING = False
-            break
+            # Set speak function for alerts
+            alerts_manager.set_speak_function(speak)
+            # Initialize alert monitoring
+            start_alert_monitor()
+            print("[ALERTS] Alert monitor started")
+        except Exception as e:
+            print(f"[ALERTS WARNING] Could not start alert monitor: {e}")
+    
+        try:
+            # Setup default workflows on first run
+            setup_default_workflows()
+            print("[WORKFLOWS] Default workflows initialized")
+        except Exception as e:
+            print(f"[WORKFLOWS WARNING] Could not setup workflows: {e}")
+    
+        try:
+            # Start dashboard server
+            start_dashboard()
+            print("[DASHBOARD] Dashboard server started at http://localhost:5000")
+        except Exception as e:
+            print(f"[DASHBOARD WARNING] Could not start dashboard: {e}")
+    desktop_control.on_failed = lambda name: speak_and_ui(
+        f"{name} didn't open. If it doesn't open from the Start menu either, it needs reinstalling.")
+    desktop_control.warm_up()                                  # installed-app list
+    if ROUTER_AVAILABLE:                                       # connect to the AI before the first command
+        threading.Thread(target=intent_router.warm_up, name="router-warm-up", daemon=True).start()
+
+
+# -----------------------
+# START SYSTEM (terminal mode; the desktop robot is JARVIS.pyw)
+# -----------------------
+def run():
+    global RUNNING
+    if not instance.claim():
+        print("JARVIS is already open.")
+        return
+    signal.signal(signal.SIGINT, signal_handler)
+    start_services()
+    try:
+        print("\n" + "="*70)
+        print("[SYSTEM] Jarvis AGI Assistant Ready")
+        print("="*70)
+        # Handle location - could be string or dict
+        location_str = CURRENT_LOCATION if isinstance(CURRENT_LOCATION, str) else f"{CURRENT_LOCATION.get('city', 'Unknown')}, {CURRENT_LOCATION.get('country', 'Unknown')}"
+        timezone_str = CURRENT_LOCATION.get('timezone', 'Unknown') if isinstance(CURRENT_LOCATION, dict) else "Asia/Kolkata"
+        print(f"[LOCATION] Detected your location: {location_str}")
+        print(f"[LOCATION] Timezone: {timezone_str}")
+        print(f"[LOCATION] Using this for restaurants, weather, and local recommendations")
+        print("="*70)
+    
+        # Show ML learning status
+        if ML_AVAILABLE:
+            stats = learner.get_learning_progress()
+            print(f"[ML] Learning System Active - {stats.get('total_commands', 0)} commands learned")
+            print(f"[ML] Learning Level: {stats.get('learning_level', 0)}%")
+            if stats.get('total_commands', 0) > 0:
+                print(f"[ML] Your personality: {personalizer.get_personality_summary()}")
+    
+        # Use personalized greeting if available
+        if ML_AVAILABLE and learner.get_learning_progress().get('total_commands', 0) > 10:
+            greeting = personalizer.personalize_greeting()
+            speak_and_ui(greeting)
+        else:
+            speak_and_ui("Hello sir. I am Jarvis, your AI assistant. I've detected your location and I'm ready to help you. Just speak your commands.")
+        print("[STATUS] Listening for commands...")
+        print("[INFO] Just speak - I'll understand and respond immediately")
+        print("[COMMANDS] Email, Reminders, News, Music, Weather, Restaurants, and more!")
+        print("="*70 + "\n")
+    
+        while RUNNING:
+            try:
+                cmd = listen()
+                if cmd and cmd.strip():
+                    print(f"→ {cmd}")
+                    process_audio(cmd)
+            except KeyboardInterrupt:
+                RUNNING = False
+                break
             
-except KeyboardInterrupt:
-    print("\n[SHUTTING DOWN] Jarvis going offline...")
-    RUNNING = False
-except Exception as e:
-    print(f"[RUNTIME ERROR] {e}")
-    RUNNING = False
-finally:
-    # Use aggressive force shutdown
-    force_shutdown()
+    except KeyboardInterrupt:
+        print("\n[SHUTTING DOWN] Jarvis going offline...")
+        RUNNING = False
+    except Exception as e:
+        print(f"[RUNTIME ERROR] {e}")
+        RUNNING = False
+    finally:
+        # Use aggressive force shutdown
+        force_shutdown()
+
+
+if __name__ == "__main__":
+    run()

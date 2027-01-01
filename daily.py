@@ -115,6 +115,8 @@ def run_daily_clips(limit: int = 10, dry_run: bool = False, video_format: str | 
         schedule = publish_schedule(len(candidates))
         results: list[str] = []
         for index, candidate in enumerate(candidates[:limit]):
+            if job_status.cancelled():
+                break
             flag = " (trending)" if candidate.trending else ""
             print(f"[DAILY] {index + 1}/{len(candidates)} {candidate.channel_name}: {candidate.title}{flag}"
                   f" -> publishes {schedule[index]}")
@@ -137,10 +139,23 @@ def run_daily_clips(limit: int = 10, dry_run: bool = False, video_format: str | 
 # --------------------------------------------------------------------------
 # Single-instance lock (Task Scheduler + a manual run must not overlap)
 # --------------------------------------------------------------------------
+def _lock_owner_alive() -> bool:
+    """Is the JARVIS that made the lock still open? (It was closed mid-run if not.)"""
+    try:
+        import psutil
+        with open(LOCK_FILE, encoding="utf-8") as lock:
+            owner = psutil.Process(int(lock.read().split()[0]))
+        return "python" in owner.name().lower() and owner.create_time() <= os.path.getmtime(LOCK_FILE) + 1
+    except (psutil.NoSuchProcess, ValueError, IndexError):
+        return False
+    except Exception:
+        return True
+
+
 def _acquire_lock() -> bool:
     if os.path.exists(LOCK_FILE):
         age_hours = (time.time() - os.path.getmtime(LOCK_FILE)) / 3600
-        if age_hours < LOCK_STALE_HOURS:
+        if age_hours < LOCK_STALE_HOURS and _lock_owner_alive():
             print(f"[DAILY] Another daily run is in progress (lock {age_hours:.1f} h old). Exiting.")
             return False
         print("[DAILY] Removing stale lock from a crashed run")

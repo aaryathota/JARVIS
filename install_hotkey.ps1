@@ -1,23 +1,23 @@
+# Creates the desktop shortcut that opens the JARVIS robot. Once he is open, the same key wakes him or puts him to sleep.
 $ErrorActionPreference = "Stop"
 
 $ProjectDirectory = Split-Path -Parent $MyInvocation.MyCommand.Path
-$MainScript = Join-Path $ProjectDirectory "main.py"
-$PythonCommand = Get-Command python -ErrorAction Stop
-$Desktop = [Environment]::GetFolderPath("DesktopDirectory")
-$ShortcutPath = Join-Path $Desktop "JARVIS (Ctrl+Alt+J).lnk"
+$App = Join-Path $ProjectDirectory "JARVIS.pyw"
+$Pythonw = Join-Path (Split-Path -Parent (Get-Command python -ErrorAction Stop).Source) "pythonw.exe"
+$ShortcutPath = Join-Path ([Environment]::GetFolderPath("DesktopDirectory")) "JARVIS (Ctrl+Alt+J).lnk"
 
-if (-not (Test-Path -LiteralPath $MainScript)) {
-    throw "Could not find main.py in $ProjectDirectory"
+foreach ($File in $App, $Pythonw) {
+    if (-not (Test-Path -LiteralPath $File)) { throw "Could not find $File" }
 }
 
-$Shell = New-Object -ComObject WScript.Shell
-$Shortcut = $Shell.CreateShortcut($ShortcutPath)
-$Shortcut.TargetPath = $PythonCommand.Source
-$Shortcut.Arguments = "`"$MainScript`""
+$Shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($ShortcutPath)
+$Shortcut.TargetPath = $Pythonw
+$Shortcut.Arguments = "`"$App`""
 $Shortcut.WorkingDirectory = $ProjectDirectory
-$Shortcut.Description = "Start the JARVIS voice assistant"
+$Shortcut.IconLocation = Join-Path $ProjectDirectory "companion\icon.ico"
+$Shortcut.Description = "JARVIS desktop robot"
 $Shortcut.Hotkey = "CTRL+ALT+J"
 $Shortcut.Save()
 
-Write-Host "Created desktop shortcut: $ShortcutPath"
-Write-Host "Press Ctrl+Alt+J to start JARVIS without opening VS Code."
+Write-Host "Ready: $ShortcutPath"
+Write-Host "Ctrl+Alt+J opens JARVIS. Press it again to put him to sleep or wake him."

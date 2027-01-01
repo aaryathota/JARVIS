@@ -1,15 +1,44 @@
-import pyttsx3
-import threading
+import os
+import re
 import sys
+import threading
+
+import pyttsx3
+
+import jarvis_events
 
 # Global engine lock - ensures only one speech at a time
 engine_lock = threading.Lock()
+
+SPEAKING = False                                   # True while sound is coming out
+VOICE = {"on": True, "id": "", "rate": 220, "volume": 1.0}     # the robot's settings change these
+_stop = threading.Event()
+
+
+def may_speak():
+    """The robot replaces this: no voice while he sleeps or in do-not-disturb"""
+    return True
+
+
+def stop_speaking():
+    """Cut off the sentence being spoken"""
+    _stop.set()
+
+
+def _for_the_ear(text):
+    """Without the symbols a voice would read out: **bold**, # headings, `code`, emoji"""
+    text = re.sub(r"https?://\S+", "the link", text)
+    text = re.sub(r"[*_`#|>]+", " ", text)
+    return re.sub(r"[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F]", "", text)
+
 
 def speak(text):
     """SYNCHRONOUS speech output - waits for audio to complete"""
     if not text or text.strip() == "":
         return
     
+    jarvis_events.emit("say", text=text)           # the robot shows all of it
+
     # Truncate very long responses
     if len(text) > 1000:
         text = text[:1000] + "..."
@@ -18,32 +47,41 @@ def speak(text):
     sys.stdout.flush()
 
     # Scheduled/daily runs set JARVIS_SILENT=1: log only, never talk out loud
-    import os
-    if os.getenv("JARVIS_SILENT", "").lower() in ("1", "true", "yes"):
+    if os.getenv("JARVIS_SILENT", "").lower() in ("1", "true", "yes") or not VOICE["on"] or not may_speak():
         return
     
     def speak_sync():
         """Run speech synchronously in a worker thread"""
+        global SPEAKING
         try:
             with engine_lock:  # Ensure only one speech at a time
+                _stop.clear()
                 try:
                     # Create fresh engine for each speech (more reliable)
                     eng = pyttsx3.init()
-                    eng.setProperty('rate', 220)  # Normal speaking speed
-                    eng.setProperty('volume', 1.0)
+                    eng.setProperty('rate', VOICE["rate"])
+                    eng.setProperty('volume', VOICE["volume"])
                     
                     # Set voice
                     try:
                         voices = eng.getProperty('voices')
                         if voices:
-                            eng.setProperty('voice', voices[0].id)
-                    except:
+                            eng.setProperty('voice', VOICE["id"] or voices[0].id)
+                    except Exception:
                         pass
+
+                    def on_word(name=None, location=0, length=0):
+                        if _stop.is_set():
+                            eng.stop()
+                        jarvis_events.emit("word")
+                    eng.connect('started-word', on_word)
                     
                     print("[SPEAK] Playing audio NOW...")
                     sys.stdout.flush()
                     
-                    eng.say(text)
+                    SPEAKING = True
+                    jarvis_events.emit("speaking", on=True)
+                    eng.say(_for_the_ear(text))
                     eng.runAndWait()  # BLOCKS until done
                     
                     print("[SPEAK] [DONE] Audio complete")
@@ -52,6 +90,9 @@ def speak(text):
                 except Exception as e:
                     print(f"[SPEAK ERROR] {type(e).__name__}: {e}")
                     sys.stdout.flush()
+                finally:
+                    SPEAKING = False
+                    jarvis_events.emit("speaking", on=False)
         except Exception as e:
             print(f"[SPEAK LOCK ERROR] {e}")
             sys.stdout.flush()

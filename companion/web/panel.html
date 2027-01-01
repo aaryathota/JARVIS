@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>JARVIS panel</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' jarvis:; style-src 'self' jarvis: 'unsafe-inline'; script-src 'self' jarvis:; img-src jarvis: data:">
+<link rel="stylesheet" href="ui.css">
+<style>
+body{background:transparent;padding:14px;overflow:hidden}
+main{height:100%;display:flex;flex-direction:column;border-radius:24px;border:1.300px solid #8fd6ee;background:linear-gradient(#fbfefff7,#e9f5fbf5);box-shadow:0 5px 13px -2px #1554764a,inset 0 0 0 1px #fff;overflow:hidden;
+  opacity:0;transform:scale(.95) translateY(8px);transform-origin:var(--from,100%) 100%;transition:opacity .13s var(--exit),transform .15s var(--exit)}
+main.up{opacity:1;transform:none;transition:opacity .18s var(--ease),transform .26s var(--ease)}
+header{display:flex;align-items:center;gap:12px;padding:14px 10px 10px 18px}
+header div{flex:1;min-width:0}header b{font-weight:600;display:block;line-height:1.25}
+header p{color:var(--soft);font-size:12.500px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header .btn{width:36px;height:36px}header .btn+.btn{margin-left:-8px}
+.quick{display:flex;gap:7px;padding:0 14px 10px;overflow-x:auto;scrollbar-width:none}
+.quick .btn{min-height:34px;padding:0 12px 0 10px;font-size:13px;flex:none}.quick .i{width:17px;height:17px;color:var(--deep)}
+.hello{margin:4px 14px 12px;padding:16px;border-radius:18px;background:#fff;border:1px solid var(--line);overflow-y:auto}
+.hello h2{margin-bottom:4px}.hello>p{color:var(--soft)}
+.hello ul{margin:10px 0;display:grid;gap:5px}.hello li{display:flex;gap:10px}.hello li .i{width:18px;height:18px;margin-top:1px;color:var(--deep)}
+fieldset{border:0;padding:0;margin:0 0 12px;display:grid;gap:8px}legend{font-weight:600;margin-bottom:8px;padding:0}
+.pick{display:flex;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;cursor:pointer}.pick:has(:checked){border-color:var(--deep);background:var(--ice)}
+.pick input{margin:3px 0 0;accent-color:var(--deep)}.pick span span{display:block;color:var(--soft);font-size:12.500px}
+.toast{display:none}
+@media (prefers-reduced-motion:reduce){main{transform:none}}
+</style></head>
+<body><main id="panel" aria-label="JARVIS">
+<header><div class="face" id="face" data-mood="idle" aria-hidden="true"><i></i><i></i></div>
+<div><b>JARVIS</b><p id="status" role="status">Waking up</p></div>
+<button class="btn ghost round" id="sleep" aria-label="Put JARVIS to sleep" title="Sleep"></button>
+<button class="btn ghost round" id="expand" aria-label="Open the control centre" title="Control centre"></button>
+<button class="btn ghost round" id="settings" aria-label="Settings" title="Settings"></button>
+<button class="btn ghost round" id="close" aria-label="Close panel" title="Close (Esc)"></button></header>
+<section class="hello" id="hello" hidden></section>
+<div class="chat" id="chat"></div>
+</main>
+<script src="qwebchannel.js"></script><script type="module" src="panel.js"></script></body></html>

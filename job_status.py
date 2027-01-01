@@ -14,7 +14,7 @@ _log = deque(maxlen=400)
 
 def _blank():
     return {"running": False, "step": "Awaiting orders, sir…", "total": 0,
-            "clips": [], "result": [], "url": "", "error": ""}
+            "clips": [], "result": [], "url": "", "error": "", "cancelled": False}
 
 
 _state.update(_blank())
@@ -47,7 +47,20 @@ def finish(result=None, error=""):
         _state["result"] = list(result or [])
         _state["error"] = error
         _state["step"] = (f"Mission complete — {len(_state['result'])} Short(s) uploaded"
-                          if _state["result"] else "Finished — nothing was uploaded (see log)")
+                          if _state["result"] else "Cancelled" if _state["cancelled"]
+                          else "Finished — nothing was uploaded (see log)")
+
+
+def cancel():
+    """Stop the running job before its next clip or upload"""
+    with _lock:
+        if _state["running"]:
+            _state.update(cancelled=True, step="Stopping after this step…")
+
+
+def cancelled():
+    with _lock:
+        return _state["running"] and _state["cancelled"]
 
 
 def is_running():

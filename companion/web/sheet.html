@@ -1,0 +1,19 @@
+<!doctype html><meta charset="utf-8"><title>JARVIS pose sheet (design check)</title>
+<style>body{margin:0;background:linear-gradient(160deg,#9fc4ee,#e7cfd8 55%,#8fa7c4);font:600 13px "Segoe UI";color:#12304a;display:flex;flex-wrap:wrap}figure{margin:0;text-align:center}</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+<script type="module">
+import { Robot, STATES, GESTURES } from './robot.js';
+const q = new URLSearchParams(location.search), S = +(q.get('s') || 250), only = q.get('only'), c = document.createElement('canvas'), r = new Robot(c, { pixelRatio: 1 });
+r.resize(S, S * 1.08);
+const shots = [...Object.keys(STATES).map((s) => [s, null, 1.9]), ...Object.keys(GESTURES).map((g) => ['idle', g, GESTURES[g][0] * .45])].filter((x) => !only || only.split(',').includes(x[1] || x[0]));
+for (const [state, gesture, secs] of shots) {
+  r.set(state); r.blink = 0; r.look = state === 'notification' ? { x: .8, y: -.5 } : { x: -.15, y: .05 };
+  for (let i = 0; i < 90; i++) { r.nextBlink = 9; r.step(1 / 60); }
+  if (gesture) r.gesture(gesture);
+  for (let i = 0; i < secs * 60; i++) { r.nextBlink = 9; if (state === 'speaking' && i % 14 === 0) r.word(); r.level = state === 'listening' ? .5 : 0; r.step(1 / 60); }
+  r.render();
+  const f = document.createElement('figure'), o = document.createElement('canvas'); o.width = S; o.height = S * 1.08; o.getContext('2d').drawImage(c, 0, 0);
+  f.append(o, Object.assign(document.createElement('div'), { textContent: gesture || state })); document.body.append(f);
+}
+document.title = 'ready';
+</script>

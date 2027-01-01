@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>JARVIS</title><meta name="viewport" content="width=device-width">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' jarvis:; style-src 'self' jarvis: 'unsafe-inline'; script-src 'self' jarvis:; img-src jarvis: data:">
+<link rel="stylesheet" href="ui.css"><link rel="stylesheet" href="centre.css"></head>
+<body>
+<nav aria-label="Sections"><div class="who"><div class="face" id="face" data-mood="idle" aria-hidden="true"><i></i><i></i></div>
+<div><b>JARVIS</b><p id="status" role="status">Waking up</p></div></div><ul id="links"></ul>
+<button class="btn" id="sleep"></button></nav>
+<main id="main" tabindex="-1"></main>
+<script src="qwebchannel.js"></script><script type="module" src="centre.js"></script></body></html>

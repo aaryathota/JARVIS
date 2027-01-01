@@ -139,4 +139,10 @@ def get_context_for_query(query):
     """Get context for a query"""
     memory = get_memory()
     topic = memory.extract_topic(query)
-    return memory.build_context_prompt(query, topic)
+    try:
+        import long_memory
+        facts = long_memory.context(query)
+    except Exception as e:
+        print(f"[MEMORY] Long-term memory skipped: {type(e).__name__}")
+        facts = ""
+    return facts + memory.build_context_prompt(query, topic)

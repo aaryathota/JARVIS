@@ -12,6 +12,7 @@ import os
 import sys
 from logging.handlers import RotatingFileHandler
 
+import jarvis_events
 from paths import LOGS, ensure
 
 _installed = False
@@ -33,6 +34,7 @@ class _Tee:
             line, self._buf = self._buf.split("\n", 1)
             if line.strip():
                 self.logger.log(self.level, line.rstrip())
+                jarvis_events.emit("log", line=line.rstrip())
         return len(text)
 
     def flush(self):

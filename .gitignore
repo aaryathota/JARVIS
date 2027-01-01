@@ -26,6 +26,9 @@ calendar_events.json
 events.json
 custom_alerts.json
 memory.json
+companion.json
+companion.json.tmp
+reports/
 reminders.json
 
 # --- Media & working folders ---

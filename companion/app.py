@@ -1,0 +1,741 @@
+"""
+The desktop companion. Qt runs on the main thread; JARVIS itself (main.py) runs on the brain thread of the same process.
+Everything the brain reports arrives in Companion.hear(), which updates the robot's mood, the bubble and the open pages.
+"""
+
+import json
+import math
+import os
+import random
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+from PySide6.QtCore import QObject, QPoint, QTimer, Qt, Signal
+from PySide6.QtGui import QAction, QActionGroup, QCursor, QGuiApplication, QIcon
+from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QMessageBox, QSystemTrayIcon
+
+import instance
+from companion import settings as store
+from companion import windows
+from companion.brain import Brain
+from companion.hotkeys import Hotkeys, show
+from companion.lines import line
+from companion.mood import Mood
+from companion.services import Services
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+EDGE = 46                                            # closer than this to an edge: dock to it
+
+
+class Companion(QObject):
+    heard = Signal(str, object)                      # from any thread to the window thread
+
+    def __init__(self, app, run_plan=True):
+        super().__init__()
+        self.app, self.settings, self.mood = app, store.load(), Mood()
+        self.stopping = False
+        self.job, self.question, self.broken, self.ready = None, None, "", False
+        self.petting = self.next_idle = 0
+        self.hidden_for_full_screen = False
+        self.home = None
+        self._voices = None
+
+        self.brain = Brain(lambda kind, data: self.heard.emit(kind, data))
+        self.heard.connect(self.hear)
+        self.services = Services(self)
+        self.pool = ThreadPoolExecutor(4, thread_name_prefix="window")
+        self.bridge = windows.Bridge(self.services, self.pool)
+        self.web = windows.Web(self)
+        self.panel = self.centre = None
+
+        self.robot = windows.RobotWindow(self.web)
+        self.robot.clicked.connect(self._clicked)
+        self.robot.petted.connect(self._petted)
+        self.robot.menu.connect(lambda at: self.menu.popup(at))
+        self.robot.dragging.connect(self._dragging)
+        self.robot.dropped.connect(self._dropped)
+        self.robot.files.connect(self._files)
+        self.robot.hover.connect(self._hover)
+        self.bubble = windows.Bubble()
+        self.bubble.anchor = self.robot
+        self.bubble.pressed.connect(self._bubble_button)
+        self.bubble.opened.connect(lambda: self.open_panel())
+        self.robot.set_size(self.settings["size"])
+        self._restore_place()
+        app.screenRemoved.connect(lambda _: QTimer.singleShot(400, self._restore_place))
+        app.primaryScreen().availableGeometryChanged.connect(lambda _: QTimer.singleShot(400, self._restore_place))
+
+        self._tray()
+        self.keys = Hotkeys(lambda name: self.heard.emit("key", name), lambda name: self.heard.emit("key_up", name))
+        self._set_keys()
+        threading.Thread(target=instance.wait_for_toggles, args=(lambda: self.heard.emit("key", "key_toggle"),), daemon=True).start()
+        self._apply_settings()
+
+        self.leave_controls = QTimer(self, singleShot=True, interval=650, timeout=self._hide_controls)
+        self.show_controls = QTimer(self, singleShot=True, interval=220, timeout=lambda: self.bubble.show_controls(self._may_bubble()))
+        self.fast = QTimer(self, interval=40, timeout=self._fast)
+        self.slow = QTimer(self, interval=1000, timeout=self._slow)
+        self.fast.start()
+        self.slow.start()
+        self.robot.show()
+        self.robot.js("gesture", "stretch")
+        self.brain.start(run_plan)
+
+    # ------------------------------------------------------------ what JARVIS reports
+    def hear(self, kind, data):
+        handler = getattr(self, "_on_" + kind, None)
+        if handler:
+            handler(data)
+        if kind not in ("level", "word", "key", "key_up", "mic"):
+            self.show_mood()
+
+    def _on_ready(self, _):
+        import screen_reader
+        import utils
+        import voice
+        self.ready = True
+        utils.may_speak = self._may_speak
+        voice.MUTED = self.mood.asleep
+        screen_reader.before_capture = lambda: self._capture(True)
+        screen_reader.after_capture = lambda: self._capture(False)
+        self._apply_settings()
+        if not self.panel:
+            self.panel = windows.Panel(self.web, self.bridge)      # ready before the first click
+        if not self.settings["welcomed"]:
+            self.open_panel()
+        elif not self.mood.asleep:
+            hour = time.localtime().tm_hour
+            self.persona("morning" if 5 <= hour < 12 else "evening" if hour >= 18 else "wake", aloud=True)
+
+    def _on_broken(self, data):
+        self.broken = data["text"]
+        self.mood.flash("error", 30)
+        self.bubble.say(data["text"], 20)
+        self.push("status", self.snapshot())
+
+    def _on_level(self, data):
+        level = min(1.0, max(0.0, math.log10(max(1, data["value"]) / 60) / 2.0))
+        self.robot.js("level", round(level, 2))
+        self.bubble.wave.feed(level)
+        if self.panel and self.panel.up:
+            self.push("level", round(level, 2))
+        recognizer = sys.modules["voice"].recognizer
+        if self.mood.talk_key or (recognizer and data["value"] > max(300, recognizer.energy_threshold)):
+            self.mood.hear()
+
+    def _on_user(self, data):
+        self.mood.touch()
+        self.push("user", data)
+
+    def _on_command(self, _):
+        self.mood.command = ""
+        self.push("busy", True)
+
+    def _on_intent(self, data):
+        was, self.mood.command = self.mood.state(), data["name"]
+        now = self.mood.state()
+        if now in ("researching", "working") and now != was:
+            self.persona(now)
+
+    def _on_done(self, data):
+        self.mood.command = None
+        if data["result"]:
+            self.mood.flash(data["result"], {"happy": 2.4, "error": 4, "confused": 3.2}[data["result"]])
+            if data["result"] == "happy":
+                self.robot.js("gesture", "nod")
+        if data["crashed"]:
+            self.bubble_say("Something broke while I did that. The log has the details.")
+        self.push("busy", False)
+
+    def _on_say(self, data):
+        if not data["asked"]:                         # a reminder, an alert, or a job finishing by itself
+            self.mood.flash("notification", 6)
+            if not self.settings["quiet"]:
+                if self.mood.asleep or self.hidden_for_full_screen:
+                    self.tray.showMessage("JARVIS", data["text"][:240], self.tray.icon(), 9000)
+                else:
+                    self.robot.js("gesture", "wave")
+        if data["asked"] or not self.settings["quiet"]:
+            self.bubble_say(data["text"])
+        self.push("say", data)
+
+    def _on_speaking(self, data):
+        self.mood.speaking = data["on"]
+        self.mood.touch()
+
+    def _on_word(self, _):
+        self.robot.js("word")
+
+    def _on_talk(self, data):
+        self.mood.talk_key = data["on"]
+        self.push("talk", data["on"])
+
+    def _on_unclear(self, _):
+        self.mood.flash("confused", 2.6)
+        self.persona("unclear")
+
+    def _on_muted(self, _):
+        self._refresh_mic()
+
+    def _on_question(self, data):
+        self.question, self.mood.question = data, True
+        if not (self.centre and self.centre.isActiveWindow()):
+            self.open_panel()
+        self.push("question", data)
+
+    def _on_answered(self, _):
+        self.question, self.mood.question = None, False
+        self.push("answered", None)
+
+    def _on_line(self, data):
+        self.bubble_say(data["text"])
+        self.push("line", data["text"])
+
+    def _on_learned(self, data):
+        self.push("learned", data)
+        self.bubble_say("I'll remember: " + data["text"][0].lower() + data["text"][1:] if data["text"] else "")
+
+    def _on_report(self, data):
+        self.push("report", {"name": os.path.basename(data["path"])} if data["path"] else None)
+
+    def _on_own(self, data):
+        name = data["name"]
+        if name == "stop":
+            self.brain.cancel()
+            self.robot.js("gesture", "nod")
+        elif name == "trick":
+            word = next((w for w in ("jump", "spin", "stretch", "giggle", "nod") if w in data["text"]), "wave")
+            self.robot.js("gesture", word)
+        elif name in ("quiet", "unquiet"):
+            self.change("quiet", name == "quiet")
+            self.bubble_say("I'll keep quiet." if name == "quiet" else "I can talk again. Thank you.")
+        else:
+            self._on_ui((name, None))
+
+    def _on_quit(self, _):
+        self.quit()
+
+    # ------------------------------------------------------------ requests from pages, tray and keys
+    def ui(self, name, value=None):
+        self.heard.emit("ui", (name, value))
+
+    def _on_ui(self, request):
+        name, value = request
+        if name == "talk":
+            self._talk()
+        elif name == "talk_end":
+            self.brain.release_to_talk()
+        elif name == "sleep":
+            self.sleep()
+        elif name == "wake":
+            self.wake()
+        elif name == "wake_quietly":
+            self.wake(greet=False)
+        elif name == "close_panel":
+            self.close_panel()
+        elif name == "panel":
+            self.open_panel()
+        elif name in ("centre", "settings", "memory"):
+            self.open_centre(name if name != "centre" else value)
+        elif name == "pick_file":
+            path, _ = QFileDialog.getOpenFileName(self.centre or self.panel, "Choose a file for JARVIS to read")
+            if path:
+                self._files([path])
+        elif name == "trick":
+            self.robot.js("gesture", value if value in ("wave", "jump", "spin", "stretch", "giggle") else "wave")
+        elif name == "say_hello":
+            self._speak("Hi, this is how I sound.")
+        elif name == "home":
+            self.settings["place"] = None
+            self._restore_place(520)
+            store.save(self.settings)
+        elif name == "quit":
+            self.quit()
+        elif name == "set":
+            self._change(*value)
+        elif name == "capture":
+            windows.hide_from_capture([self.robot, self.bubble, self.panel, self.centre], value[0])
+            QTimer.singleShot(60 if value[0] else 0, value[1].set)
+
+    def _on_key(self, name):
+        if name == "key_toggle":
+            self.wake() if self.mood.asleep else self.sleep()
+        elif name == "key_talk":
+            self._talk()
+        elif name == "key_panel":
+            self.close_panel() if self.panel and self.panel.up else self.open_panel()
+
+    def _on_key_up(self, _):
+        self.brain.release_to_talk()
+
+    def _talk(self):
+        if not self.ready:
+            return
+        if self.mood.asleep:
+            self.wake(greet=False)
+        if self.brain.busy and not self.question:
+            import utils
+            utils.stop_speaking()
+            self.push("line", "Still working on the last one. Stop it first, or wait a moment.")
+        self.brain.press_to_talk()
+        self.mood.touch()
+
+    # ------------------------------------------------------------ sleep and wake
+    def sleep(self):
+        if self.mood.asleep:
+            return
+        self.mood.asleep = self.brain.asleep = True       # the microphone closes within one audio block
+        self.brain.talk.clear()
+        self.brain.release_to_talk()
+        if self.ready:
+            import utils
+            utils.stop_speaking()
+        self.bubble.show_controls(False)
+        if self._may_bubble():
+            self.bubble.say(line("sleep"), 2.6)
+        self.close_panel()
+        self._refresh_mic()
+        self.show_mood()
+
+    def wake(self, greet=True):
+        if not self.mood.asleep:
+            return
+        self.mood.asleep = self.brain.asleep = False
+        self.mood.touch()
+        if self.ready:
+            sys.modules["voice"].MUTED = False
+        self.robot.js("gesture", "stretch")
+        if greet:
+            self.persona("wake", aloud=True)
+        self._refresh_mic()
+        self.show_mood()
+
+    def _may_speak(self):
+        if threading.current_thread().name == "brain":
+            return not self.mood.asleep
+        return not self.mood.asleep and not self.settings["quiet"] and not self.hidden_for_full_screen
+
+    def _speak(self, text):
+        if self.ready:
+            import utils
+            threading.Thread(target=utils.speak, args=(text,), name="persona", daemon=True).start()
+
+    def persona(self, kind, aloud=False):
+        """One of his own lines: shown in the bubble, and spoken only when he greets you"""
+        if not self.settings["talkative"] or self.settings["quiet"]:
+            return
+        text = line(kind)
+        self.bubble_say(text)
+        self.push("line", text)
+        if aloud:
+            self._speak(text)
+
+    # ------------------------------------------------------------ robot, bubble
+    def show_mood(self):
+        state = self.mood.state()
+        if self.robot._sent.get("set") != state:
+            self.robot.put("set", state)
+            self.push("mood", state)
+        asleep = state == "sleeping"
+        lively = state not in ("idle", "sleepy", "sleeping") or self.robot._over
+        self.robot.zoom = .68 if asleep else 1.0 if lively else .9
+        self.robot.put("zoom", self.robot.zoom)
+        self.robot.put("fps", 0 if not self.robot.isVisible() else 8 if asleep else 60 if lively else 30)
+
+    def _may_bubble(self):
+        return self.robot.isVisible() and not self.mood.dragging and not (self.panel and self.panel.up)
+
+    def bubble_say(self, text):
+        if text and self._may_bubble():
+            self.bubble.say(text)
+
+    def _hover(self, on):
+        self.mood.hovering = on
+        if on:
+            self.leave_controls.stop()
+            if self._may_bubble() and not self.mood.asleep:
+                self.show_controls.start()
+        else:
+            self.show_controls.stop()
+            self.leave_controls.start()
+        self.show_mood()
+
+    def _hide_controls(self):
+        if self.robot._over or (self.bubble.isVisible() and self.bubble.geometry().contains(QCursor.pos())):
+            self.leave_controls.start()
+        else:
+            self.bubble.show_controls(False)
+
+    def _bubble_button(self, name):
+        if name == "mic":
+            self._talk()
+        elif name == "chat":
+            self.open_panel()
+        else:
+            self.open_centre("settings" if name == "settings" else None)
+
+    def _clicked(self):
+        if self.mood.asleep:
+            self.wake()
+        elif self.panel and self.panel.up:
+            self.close_panel()
+        else:
+            self.robot.js("gesture", "poke")
+            self.open_panel()
+            if self.settings["talkative"]:
+                self.push("line", line("click"))
+
+    def _petted(self):
+        if time.monotonic() - self.petting > 6 and not self.mood.asleep:
+            self.petting = time.monotonic()
+            self.robot.js("gesture", "giggle")
+            self.mood.flash("happy", 2)
+            self.persona("pet")
+            self.show_mood()
+
+    def _dragging(self, on):
+        self.mood.dragging = on
+        if on:
+            self.bubble.show_controls(False)
+            self.bubble.say_nothing()
+        self.show_mood()
+
+    def _files(self, paths):
+        if self.ready and paths:
+            self.wake(greet=False)
+            self.persona("file")
+            self.brain.send("\0file:" + os.path.normpath(paths[0]))
+            if len(paths) > 1:
+                self.push("line", "One file at a time, please. I took the first one.")
+
+    # ------------------------------------------------------------ where he stands
+    def _dropped(self):
+        """Dock to an edge or corner that is close, and remember the place"""
+        screen = (QGuiApplication.screenAt(QCursor.pos()) or self.robot.screen())
+        area, at = screen.availableGeometry(), self.robot.pos()
+        right, bottom = area.right() - self.robot.width() + 1, area.bottom() - self.robot.height() + 1
+        x = area.left() if at.x() - area.left() < EDGE else right if right - at.x() < EDGE else at.x()
+        y = area.top() if at.y() - area.top() < EDGE else bottom if bottom - at.y() < EDGE else at.y()
+        to = QPoint(min(max(x, area.left()), right), min(max(y, area.top()), bottom))
+        self.settings["place"] = {"screen": screen.name(), "x": (to.x() - area.left()) / max(1, right - area.left()),
+                                  "y": (to.y() - area.top()) / max(1, bottom - area.top())}
+        store.save(self.settings)
+        self._go_home(to)
+        if self.panel and self.panel.up:
+            QTimer.singleShot(540, lambda: self.panel.place(self.robot))
+        elif random.random() < .35:
+            self.persona("drop")
+
+    def _restore_place(self, ms=0):
+        place = self.settings["place"] or {"screen": "", "x": 1, "y": 1}
+        screen = next((s for s in self.app.screens() if s.name() == place.get("screen")), self.app.primaryScreen())
+        area = screen.availableGeometry()
+        fraction = [min(1, max(0, float(place.get(k, 1)))) for k in "xy"]
+        self._go_home(QPoint(area.left() + round(fraction[0] * (area.width() - self.robot.width())),
+                             area.top() + round(fraction[1] * (area.height() - self.robot.height()))), ms)
+
+    def _go_home(self, to, ms=380):
+        self.home = to
+        self.robot.js("facing", .35 if to.x() > self.robot.screen().availableGeometry().center().x() else -.35)
+        self.robot.travel(to, 0 if self._still() else ms)
+
+    def _still(self):
+        return self.settings["movement"] == "still" or _windows_animations_off()
+
+    def _idle_life(self):
+        """Now and then, when nothing happens, he does something small"""
+        now = time.monotonic()
+        if self.mood.state() not in ("idle", "sleepy") or self._still() or self.settings["energy"] < .1:
+            self.next_idle = now + random.uniform(20, 50)
+            return
+        if now < self.next_idle:
+            return
+        self.next_idle = now + random.uniform(25, 80) / max(.35, self.settings["energy"])
+        if self.mood.state() == "sleepy":
+            self.robot.js("gesture", "yawn")
+        elif self.settings["movement"] == "playful" and random.random() < .4 and not (self.panel and self.panel.up):
+            away = self.robot.pos() != self.home
+            area = self.robot.screen().availableGeometry()
+            step = random.randint(110, 280) * (-1 if self.home.x() > area.center().x() else 1)
+            self.robot.js("gesture", "jump")
+            self.robot.travel(self.home if away else self.home + QPoint(step, 0), 1500)
+        else:
+            self.robot.js("gesture", random.choice(["stretch", "peek", "peek", "jump", "wave"]))
+
+    # ------------------------------------------------------------ timers
+    def _fast(self):
+        cursor = QCursor.pos()
+        self.robot.watch(cursor)
+        if not self.robot.isVisible():
+            return
+        head = self.robot.head()
+        look = [round(max(-1, min(1, (cursor.x() - head.x()) / 620)), 2), round(max(-1, min(1, (cursor.y() - head.y()) / 420)), 2)]
+        if not self.mood.asleep:
+            self.robot.put("look", look)
+        if self.bubble.isVisible():
+            if self.bubble.controls:
+                self.bubble.wave.tick()
+            if self.robot.glide.state() == self.robot.glide.State.Running:
+                self.bubble.place()
+        self.show_mood()
+
+    def _slow(self):
+        covered = self.settings["hide_fullscreen"] and windows.full_screen_app()
+        if covered != self.hidden_for_full_screen:
+            self.hidden_for_full_screen = covered
+            self.robot.setVisible(not covered)
+            if covered:
+                self.bubble.hide()
+                self.close_panel()
+            self.robot._through = None
+            self.show_mood()
+        self._idle_life()
+        self._watch_job()
+
+    def _watch_job(self):
+        status = sys.modules.get("job_status")
+        if not status:
+            return
+        job = status.snapshot()
+        short = {k: job[k] for k in ("running", "step", "total", "error")} | {"clips": [c["status"] for c in job["clips"]]}
+        if short == self.job:
+            return
+        before, self.job = self.job, short
+        self.mood.job = job["running"]
+        if before and before["running"] and not job["running"]:
+            if job["result"]:
+                self.mood.flash("happy", 4)
+                self.robot.js("gesture", "jump")
+                self.persona("done")
+            elif job["error"]:
+                self.mood.flash("error", 5)
+        self.push("job", short)
+
+    # ------------------------------------------------------------ panel and control centre
+    def push(self, kind, data):
+        self.bridge.event.emit(json.dumps({"kind": kind, "data": data}, default=str))
+
+    def open_panel(self):
+        if not self.panel:
+            self.panel = windows.Panel(self.web, self.bridge)
+        self.bubble.show_controls(False)
+        self.bubble.say_nothing()
+        self.panel.open(self.robot)
+
+    def close_panel(self):
+        if self.panel:
+            self.panel.shut()
+
+    def open_centre(self, page=None):
+        if not self.centre:
+            self.centre = windows.PageWindow(self.web, self.bridge, "centre.html" + (f"#{page}" if page else ""), Qt.Window, False)
+            self.centre.setWindowTitle("JARVIS")
+            self.centre.setWindowIcon(self.tray.icon())
+            self.centre.setMinimumSize(420, 480)
+            area = self.robot.screen().availableGeometry()
+            self.centre.resize(min(1120, area.width() - 80), min(740, area.height() - 80))
+            self.centre.move(area.center() - self.centre.rect().center())
+            self.centre.closed.connect(self._centre_closed)
+        elif page:
+            self.centre.page.runJavaScript(f"location.hash = {json.dumps(page)}")
+        self.close_panel()
+        self.centre.showNormal()
+        self.centre.activateWindow()
+
+    def _centre_closed(self):
+        self.centre.deleteLater()                    # gives its memory back
+        self.centre = None
+
+    def snapshot(self):
+        return {"ready": self.ready, "broken": self.broken, "mood": self.mood.state(), "asleep": self.mood.asleep, "mic": self.mic(),
+                "busy": self.brain.busy, "question": self.question, "job": self.job, "welcomed": self.settings["welcomed"],
+                "listen": self.settings["listen"], "quiet": self.settings["quiet"], "keys": self.keys_status()}
+
+    def mic(self):
+        """asleep, muted, push (opens only while you hold the key) or on"""
+        voice = sys.modules.get("voice")
+        return ("asleep" if self.mood.asleep else "muted" if voice and voice.MUTED else "push" if self.settings["listen"] == "push" else "on")
+
+    def _capture(self, hide):
+        """Called from the brain thread around a screenshot"""
+        done = threading.Event()
+        self.ui("capture", (hide, done))
+        done.wait(1)
+
+    # ------------------------------------------------------------ settings
+    def change(self, key, value):
+        """From any thread"""
+        done = threading.Event()
+        self.settings[key] = value
+        if threading.current_thread() is threading.main_thread():
+            self._change(key, done)
+        else:
+            self.ui("set", (key, done))
+            done.wait(3)
+
+    def _change(self, key, done):
+        try:
+            store.save(self.settings)
+            if key.startswith("key_"):
+                self._set_keys()
+            if key == "size":
+                self.robot.set_size(self.settings["size"])
+                self._restore_place()
+                if self.panel and self.panel.up:
+                    self.panel.place(self.robot)
+            self._apply_settings()
+        finally:
+            done.set()
+
+    def _apply_settings(self):
+        s = self.settings
+        self.robot.put("motion", 0 if s["movement"] == "still" or _windows_animations_off() else s["energy"])
+        self.brain.mode = s["listen"]
+        if self.ready:
+            import long_memory
+            import screen_reader
+            import utils
+            utils.VOICE.update(on=s["voice_on"], id=s["voice_id"], rate=s["voice_rate"], volume=s["voice_volume"])
+            long_memory.LEARN = s["learn"]
+            if s["private_windows"] is not None:
+                screen_reader.PRIVATE = s["private_windows"]
+        self._refresh_mic()
+
+    def voices(self):
+        """Installed Windows voices, read once (any worker thread)"""
+        if self._voices is None:
+            try:
+                import pythoncom
+                from win32com.client import Dispatch
+                pythoncom.CoInitialize()
+                self._voices = [{"id": v.Id, "name": v.GetDescription().replace("Microsoft ", "").replace(" Desktop", "")}
+                                for v in Dispatch("SAPI.SpVoice").GetVoices()]
+            except Exception as e:
+                print(f"[VOICES] {type(e).__name__}: {e}")
+                return []
+        return self._voices
+
+    def _set_keys(self):
+        self.key_state = self.keys.set({k: self.settings[k] for k in ("key_toggle", "key_talk", "key_panel")})
+
+    def keys_status(self):
+        """{setting: {wanted, works, note}} for the settings page"""
+        result = {}
+        for name in ("key_toggle", "key_talk", "key_panel"):
+            wanted, works = self.settings[name], self.key_state.get(name)
+            note = ""
+            if name == "key_toggle" and not works and _shortcut_has_key(wanted):
+                works, note = wanted, "through the desktop shortcut"
+            elif works and works != wanted:
+                note = f"{show(wanted)} is used by another app"
+            elif not works:
+                note = "Used by another app. Choose a different one"
+            result[name] = {"wanted": wanted, "works": works and show(works), "note": note}
+        return result
+
+    # ------------------------------------------------------------ tray
+    def _tray(self):
+        self.tray = QSystemTrayIcon(QIcon(os.path.join(HERE, "icon.ico")), self)
+        self.menu = QMenu()
+        self.menu.setStyleSheet("QMenu{background:#fbfeff;color:#15394f;border:1px solid #bfe3f1;padding:6px;font:10pt 'Segoe UI Variable Text'}"
+                                "QMenu::item{padding:7px 26px 7px 14px;border-radius:6px}QMenu::item:selected{background:#dff3fb}"
+                                "QMenu::item:disabled{color:#5f7d8d}QMenu::separator{height:1px;background:#d6ebf4;margin:5px 8px}")
+        self.sleep_action = self.menu.addAction("Sleep", lambda: self._on_key("key_toggle"))
+        self.mic_action = self.menu.addAction("")
+        self.mic_action.triggered.connect(self._toggle_mic)
+        self.menu.addSeparator()
+        self.menu.addAction("Open JARVIS", self.open_panel)
+        self.menu.addAction("Control centre", lambda: self.open_centre())
+        self.quiet_action = self.menu.addAction("Do not disturb", lambda: self.change("quiet", not self.settings["quiet"]))
+        self.quiet_action.setCheckable(True)
+        self.menu.addAction("Settings", lambda: self.open_centre("settings"))
+        self.menu.addSeparator()
+        self.menu.addAction("Quit", self.quit)
+        self.tray.setContextMenu(self.menu)
+        self.tray.activated.connect(lambda why: self.open_panel() if why == QSystemTrayIcon.ActivationReason.Trigger else None)
+        self.tray.messageClicked.connect(self.open_panel)
+        self.tray.show()
+
+    def _toggle_mic(self):
+        if self.mood.asleep:
+            self.wake()
+        elif self.ready:
+            sys.modules["voice"].toggle_mute()
+
+    def _refresh_mic(self):
+        state = self.mic()
+        self.sleep_action.setText("Wake" if self.mood.asleep else "Sleep")
+        self.mic_action.setText({"on": "Microphone: on", "muted": "Microphone: off", "asleep": "Microphone: off (sleeping)",
+                                 "push": "Microphone: only while you hold the key"}[state])
+        self.quiet_action.setChecked(self.settings["quiet"])
+        self.tray.setToolTip("JARVIS, " + {"on": "listening", "muted": "microphone off", "asleep": "sleeping", "push": "ready"}[state])
+        self.bubble.buttons["mic"].setIcon(windows.icon("mic" if state in ("on", "push") else "mic_off"))
+        self.robot.put("mic", state == "on")
+        self.push("status", self.snapshot())
+
+    # ------------------------------------------------------------ quit
+    def quit(self):
+        if self.stopping:
+            return
+        if self.job and self.job["running"]:
+            answer = QMessageBox.question(None, "JARVIS", "JARVIS is still making a video. Quit and lose that work?")
+            if answer != QMessageBox.Yes:
+                return
+        self.stopping = True
+        self.fast.stop()
+        self.slow.stop()
+        store.save(self.settings)
+        if self.ready:
+            import control
+            import utils
+            import voice
+            control.shutdown_event.set()
+            utils.stop_speaking()
+            voice.stop_listening()
+            sys.modules["main"].RUNNING = False
+        for window in (self.bubble, self.panel, self.centre, self.robot):
+            if window:
+                window.hide()
+        self.tray.hide()
+        self.brain.thread.join(1.5)                  # lets the microphone close properly
+        self.app.quit()
+
+
+def _windows_animations_off():
+    """Windows Settings > Accessibility > Visual effects > Animation effects"""
+    import ctypes
+    on = ctypes.c_int(1)
+    ctypes.windll.user32.SystemParametersInfoW(0x1042, 0, ctypes.byref(on), 0)
+    return not on.value
+
+
+def _shortcut_has_key(combo):
+    """Does the JARVIS desktop shortcut hold this key? (it then wakes and sleeps the robot)"""
+    try:
+        import pythoncom
+        from win32com.client import Dispatch
+        pythoncom.CoInitialize()
+        shell = Dispatch("WScript.Shell")
+        desktop = shell.SpecialFolders("Desktop")
+        for name in os.listdir(desktop):
+            if name.startswith("JARVIS") and name.endswith(".lnk"):
+                link = shell.CreateShortcut(os.path.join(desktop, name))
+                if sorted(link.Hotkey.lower().split("+")) == sorted(combo.split("+")):
+                    return "JARVIS.pyw" in link.Arguments
+    except Exception as e:
+        print(f"[KEYS] {type(e).__name__}: {e}")
+    return False
+
+
+def run(run_plan=True):
+    windows.register_scheme()
+    QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
+    app = QApplication(sys.argv[:1])
+    app.setApplicationName("JARVIS")
+    app.setQuitOnLastWindowClosed(False)
+    import ctypes
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("JARVIS.Companion")
+    companion = Companion(app, run_plan)
+    return app, companion
