@@ -595,6 +595,7 @@ SUBJECT: [write subject here]
 # -----------------------
 def execute(command):
     global RUNNING
+    command = tasks.for_agent(command)
     original_command = command.strip()  # URLs are case-sensitive; `command` is lower-cased below
     command = command.lower().strip()
     print(f"\n[EXECUTE] Processing: {command}")
@@ -603,8 +604,8 @@ def execute(command):
         print(f"[CONTROL] Bare {command} received; shutting down JARVIS")
         force_shutdown()
         return
-    # Instant commands (apps, windows, volume, time, directions...): no AI call needed
-    if quick_commands.handle(command, speak_and_ui):
+    # Instant commands (apps, windows, volume, time, directions...): no AI call needed. "Switch to Claude" means the AI, not the app.
+    if not re.search(r"\b(?:claude|groq|cloud)$", command) and quick_commands.handle(command, speak_and_ui):
         if tasks.current() and not tasks.current().intent:
             jarvis_events.emit("intent", name="quick")
         if ML_AVAILABLE:
@@ -623,7 +624,7 @@ def execute(command):
         print(f"[CONTROL] Cancellation requested for: {target}")
         return
     clear_cancel()
-    
+
     # -----------------------
     # MODE SYSTEM - Check if this is a mode activation command
     # -----------------------
@@ -666,6 +667,9 @@ def execute(command):
         return
     intent = intent_data.get("intent", "").lower()
     target = intent_data.get("target", "")
+    if intent == "research" and target and "research" in command:      # said in a way skills.py didn't recognise
+        skills.research(target, speak_and_ui)
+        return
     print(f"[EXECUTE] Intent detected: {intent}")
     jarvis_events.emit("intent", name=intent)
 
@@ -1116,8 +1120,6 @@ def execute(command):
         send_email_ai(command)
         return
     
-    print(f"[EXECUTE] No specific handler for intent '{intent}' - falling through")
-
     # -----------------------
     # 📬 EMAIL CHECK
     # -----------------------
@@ -1738,9 +1740,9 @@ def execute(command):
             print(f"[SHUTDOWN ERROR] {e}")
         return
 
-    # 🤖 FALLBACK - USE GROQ AI FOR ANY UNIDENTIFIED QUERY
+    # 🤖 FALLBACK - ASK THE AI ABOUT ANY UNIDENTIFIED QUERY
     # ---------
-    print(f"[FALLBACK] Query not recognized as specific intent, using Groq AI...")
+    print(f"[FALLBACK] Query not recognized as specific intent, asking the AI...")
     
     try:
         # Handle simple acknowledgments first (single word responses)
@@ -1764,13 +1766,13 @@ def execute(command):
                 speak(ack_response)
                 return
         
-        # For everything else: Use Groq AI
-        print("[GROQ] Sending query to Groq AI...")
+        # For everything else: ask the AI
+        print("[AI] Asking...")
         response = ask_ai_text(command)
         
-        # Handle failed Groq responses
+        # No answer
         if not response:
-            print("[GROQ] FAILED - using fallback response")
+            print("[AI] No answer")
             response = f"I understand you asked about '{command}'. Let me search for more information on that."
         elif response.strip() == "":
             response = f"I found it but got an empty response. Searching for '{command}' online instead."
@@ -1782,7 +1784,7 @@ def execute(command):
             except:
                 pass  # Use response as-is if personalization fails
         
-        print(f"[GROQ] Response: {response[:80]}...")
+        print(f"[AI] Response: {response[:80]}...")
         speak_and_ui(response)
         
         if ML_AVAILABLE:
@@ -1855,6 +1857,10 @@ def _plan_on_open():
 
 def start_services(run_plan=True):
     """Everything that runs beside the conversation: today's plan, alerts, dashboard, app list"""
+    import ai
+    from companion import settings
+    if trouble := ai.use(settings.load()["ai"]):
+        print(f"[AI] Using Groq: {trouble}")
     if run_plan and not os.getenv("JARVIS_NO_PLAN"):
         tasks.start("Today's plan Short", _plan_on_open, "daily_clips", background=True)
     if NEW_FEATURES_AVAILABLE:

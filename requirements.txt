@@ -14,8 +14,13 @@ win10toast>=0.9; sys_platform == "win32"
 requests>=2.31.0
 flask>=3.0
 
-# AI / LLM (Groq: chat, intent routing, captions, Whisper transcription)
+# AI / LLM (Groq: chat, intent routing, captions, Whisper transcription; Claude: optional, "use Claude")
 groq>=1.0.0
+anthropic>=1.0
+
+# Research
+ddgs>=9.0
+beautifulsoup4>=4.12
 
 # Media & video (also needs a modern ffmpeg: winget install Gyan.FFmpeg)
 yt-dlp>=2026.8.19

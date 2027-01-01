@@ -189,8 +189,8 @@ class Crew(QObject):
         self.tasks = tasks
         self._wake()
 
-    def call_out(self):
-        for number, name in enumerate(AGENTS):
+    def call_out(self, names=tuple(AGENTS)):
+        for number, name in enumerate(names):
             agent = self.agents.get(name) or Agent(name)
             agent.setProperty("leaving", False)
             if name not in self.agents:
@@ -202,9 +202,10 @@ class Crew(QObject):
                 self.agents[name] = agent
         self._wake()
 
-    def send_home(self):
-        for agent in self.agents.values():
-            agent.setProperty("leaving", True)
+    def send_home(self, names=tuple(AGENTS)):
+        for name, agent in self.agents.items():
+            if name in names:
+                agent.setProperty("leaving", True)
         self._wake()
 
     def hide_all(self, hide):
@@ -343,7 +344,9 @@ class Crew(QObject):
             if file.geometry().contains(mouse) and not file.leaving:
                 name, does, colour = AGENTS.get(file.task["agent"], MINE)
                 text = file.task["text"]
-                if file.task["agent"] == "clipper" and self.steps:
+                if file.task["note"]:
+                    text += "\n" + file.task["note"]
+                elif file.task["agent"] == "clipper" and self.steps:
                     text += "\n" + self.steps
                 self.card.show_for(file, f"{name} " + ("is stopping" if file.task["stopping"] else does), text[:220],
                                    f"Working for {_for(time.time() - file.task['began'])}. Say “stop” to cancel.", colour)
@@ -351,7 +354,7 @@ class Crew(QObject):
         for agent in self.agents.values():
             if agent.geometry().adjusted(8, 12, -8, 0).contains(mouse):
                 name, does, colour = AGENTS[agent.name]
-                mine = [t["text"] for t in self.tasks if t["agent"] == agent.name]
+                mine = [t["note"] or t["text"] for t in self.tasks if t["agent"] == agent.name]
                 self.card.show_for(agent, f"{name} {does}", "Now: " + mine[-1][:160] if mine else "Nothing to do right now.",
                                    f"Try “{TRY[agent.name]}”", colour)
                 return

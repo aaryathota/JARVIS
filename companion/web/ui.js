@@ -126,7 +126,7 @@ export function chat(root, { limit = 60 } = {}) {
     const rows = job?.running && !running.some((t) => t.agent === 'clipper') ? [...running, { id: 0, text: 'Making your video', agent: 'clipper' }] : running;
     task.hidden = !rows.length;
     task.replaceChildren(...rows.map((t) => h('li', { class: 'task' }, h('div', {}, h('b', {}, t.text),
-      h('span', {}, t.stopping ? 'Stopping after this step' : t.agent === 'clipper' && job?.running ? `${job.step}${job.total > 1 ? ` (${made} of ${job.total})` : ''}` : t.agent ? `${AGENTS[t.agent]} is on it` : 'Thinking')),
+      h('span', {}, t.stopping ? 'Stopping after this step' : t.agent === 'clipper' && job?.running ? `${job.step}${job.total > 1 ? ` (${made} of ${job.total})` : ''}` : t.agent ? (t.note ? `${AGENTS[t.agent]}: ${t.note}` : `${AGENTS[t.agent]} is on it`) : 'Thinking')),
     h('button', { class: 'btn', type: 'button', 'aria-label': `Stop: ${t.text}`, onclick: () => call('cancel', { which: t.id || 'clipper' }) }, icon('stop'), 'Stop'))));
     if (working) { log.append(dots); log.scrollTop = log.scrollHeight; } else dots.remove();
   }

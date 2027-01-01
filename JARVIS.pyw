@@ -3,6 +3,7 @@ Opens the JARVIS desktop robot, without a terminal. If he is already open, this 
 is how the Ctrl+Alt+J desktop shortcut works. Terminal version: python main.py
 """
 
+import faulthandler
 import os
 import sys
 
@@ -17,13 +18,15 @@ if not instance.toggle_running():
         import ctypes
         ctypes.windll.user32.MessageBoxW(None, "JARVIS is already open in a terminal window. Close it first.", "JARVIS", 0x40)
         sys.exit()
+    os.makedirs("logs", exist_ok=True)
+    crashes = open(os.path.join("logs", "companion_fault.txt"), "w")     # if Windows itself ends him, this names the line of code
+    faulthandler.enable(crashes)
     try:
         from companion import app
         qt, companion = app.run()
         qt.exec()
     except Exception:
         import traceback
-        os.makedirs("logs", exist_ok=True)
         with open(os.path.join("logs", "companion_crash.txt"), "w", encoding="utf-8") as f:
             traceback.print_exc(file=f)
         import ctypes

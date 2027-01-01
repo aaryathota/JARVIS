@@ -57,3 +57,4 @@ venv/
 .idea/
 
 graphify-out/
+training/results/

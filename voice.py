@@ -179,13 +179,14 @@ utils.before_speaking = _let_them_finish
 
 
 # ------------------------------------------------------------------------------------------ sound to text
-_HINT = "Jarvis, Spotify, lofi, YouTube, Shorts, Instagram, JasonTheWeen, Gmail, Chrome, VS Code, agents, Mumbai."     # spellings
+_HINT = "Jarvis, Sage, Scout, Clipper, Penny, Dash, Claude, Groq, Spotify, lofi, YouTube, Shorts, Instagram, JasonTheWeen, Gmail, Chrome, VS Code, agents, Mumbai."     # spellings
 _IMAGINED = re.compile(r"(?:thanks|thank you) for watching.*|(?:please )?(?:like and )?subscribe.*|s+h+\W*|you\W*|\W*", re.I | re.S)
 
 
 def _tidy(text):
     """Whisper writes sentences; commands are matched without punctuation ('at 6.30.' -> 'at 6:30')"""
     text = re.sub(r"\b(at|by|to|till|until|from|for|around|before|after) (1?\d|2[0-3])\.([0-5]\d)\b", r"\1 \2:\3", text.strip(), flags=re.I)
+    text = re.sub(r"\b(?:javis|jarvish|jervis|jarves|jarvi|jarviz)\b", "Jarvis", text, flags=re.I)
     text = re.sub(r"[,!?;…\"]+|\.(?=\s|$)", " ", text.replace("’", "'"))
     return " ".join(text.split())
 

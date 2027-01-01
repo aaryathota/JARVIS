@@ -4,7 +4,7 @@ A small 3D robot that lives on your Windows desktop. Talk or type (no wake word)
 music, directions, weather, news, email, todos, expenses, alerts, and clipping videos into YouTube Shorts and
 Instagram Reels.
 
-Common commands run instantly without AI. Everything else goes to Groq, which picks the action or answers.
+Common commands run instantly without AI. Everything else goes to the AI: Groq (free), or Claude if you switch to it.
 
 ## Setup
 
@@ -36,15 +36,25 @@ without that, set the environment variable `JARVIS_NO_PLAN=1` first.
 - Click him for the quick panel, drag him anywhere, right-click him or the tray icon for the menu (Quit is there).
 - Drop a PDF, Word, CSV, text, code or picture file on him, then ask about it.
 - "What's on my screen?" takes one look, only when you ask, and never saves the picture. He refuses while a wallet,
-  bank, password manager or similar window is showing. What he sees or reads goes to Groq to be answered.
+  bank, password manager or similar window is showing. What he sees or reads goes to the AI you chose.
 - "Remember that my exam is on the 14th", "what do you remember about me", "forget about my exam". Memories stay in
   `jarvis.db` on this PC; he never stores passwords, codes or card numbers. Learning from chat can be turned off in Settings.
-- "Research solid state batteries" writes a short report with links in `reports/`.
+- "Research electric cars" is teamwork: the AI plans the questions, Sage finds and reads up to five good sites, Scout looks at the
+  best one on your screen (only if that page is in front), and JARVIS explains it with next steps. It opens in Notepad, or as a
+  picture in Paint if the topic is visual. Add "in Notepad" or "in Paint" to choose, or say "research what's on my screen".
+  Reports stay in `reports/`.
 - "Stop" ends what he is saying or doing. "Go to sleep" and "wake up" work too. Say "quit" to close him.
 - He roams: along the bottom of the screen, on top of your window, to the side to see what you're doing. Settings > Movement turns
   that down or off. "Come here" brings him to the mouse, "go home" sends him back. Double-click him for a dance.
 - Size, movement, animation strength, voice, shortcuts, do not disturb and "Open with Windows" (off) are in Settings.
   He hides by himself for full-screen games, videos and presentations.
+
+### Groq or Claude
+
+Say "use Claude" or "use Groq", or choose in Settings > Thinking. It switches at once and is remembered. Both get the same memories,
+which stay on this PC. Claude is paid for through a Claude Console account (a Claude Pro plan does not include it). If Claude can't
+answer, he says why and Groq answers instead. Set `CLAUDE_MODEL` in `.env` for a cheaper model, such as `claude-haiku-5-5`.
+Hearing you, choosing the action and noticing facts to remember always use Groq.
 
 ### Several things at once, and the agents
 
@@ -59,7 +69,7 @@ it is, who is on it and for how long. "What are you doing" lists them, "stop" en
 | Scout | Looks at your screen | "What's on my screen?" |
 | DJ | Music | "Play some lofi" |
 | Tube | YouTube search | "Search YouTube for drone videos" |
-| Sage | Research with links | "Research electric cars in depth" |
+| Sage | Finds and reads good sites | "Research electric cars in depth" |
 | Clipper | Shorts and Reels | "Run today's plan" |
 | Penny | Email, reminders, todos | "Remind me at 6 to call mum" |
 | Dash | Apps and quick PC jobs | "Open Spotify" |
@@ -76,6 +86,7 @@ Fill in `.env` (never commit it). Only the Groq key is needed to start:
 | Setting | For | Where to get it |
 |---|---|---|
 | `GROQ_API_KEY` | Understanding commands, answers, captions | https://console.groq.com/keys |
+| `ANTHROPIC_API_KEY` | Optional: answers, screen, research and captions by Claude | https://platform.claude.com/settings/keys |
 | `EMAIL_SENDER`, `EMAIL_PASSWORD` | Gmail | A Gmail app password, not your normal password |
 | `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` | Playing music | https://developer.spotify.com/dashboard, with redirect URI `http://127.0.0.1:9999/callback` |
 
@@ -107,7 +118,7 @@ Your home city and the caption style are in `settings.json`. The old web dashboa
   They go off while JARVIS is open; one that came due while it was closed is read out when it next opens.
 - About what you last copied: "translate this to Hindi", "explain this code", "debug this code", "format this code",
   "is this spam", "what's in this picture", "make a QR code", "download this video", "convert it to mp3".
-  Text and pictures you ask about are sent to Groq.
+  Text and pictures you ask about are sent to the AI you chose (Groq or Claude).
 - "Backup my data"
 
 ## Troubleshooting

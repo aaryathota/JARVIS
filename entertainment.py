@@ -73,7 +73,7 @@ class Entertainment:
 
     def play_twenty_questions(self):
         """You ask yes or no questions; the AI answers about a secret thing"""
-        from ai import ask_groq
+        from ai import ask_ai
         secret = random.choice(SECRETS)
         said = self.ask("I'm thinking of a thing. Ask me yes or no questions, or guess. Say give up to stop.")
         for turn in range(1, 21):
@@ -81,7 +81,7 @@ class Entertainment:
                 return f"It was {secret}."
             if re.search(rf"\b{re.sub('^an? ', '', secret)}\b", said):
                 return f"Yes! It was {secret}. You got it in {turn}."
-            answer = ask_groq(f"We are playing twenty questions. The secret is {secret}. The player says: \"{said}\". "
+            answer = ask_ai(f"We are playing twenty questions. The secret is {secret}. The player says: \"{said}\". "
                               "Reply with only one of: Yes. / No. / Sometimes. / Ask me a yes or no question.", 200)
             if not answer:
                 return f"I've lost my connection to the AI, so let's stop there. It was {secret}."

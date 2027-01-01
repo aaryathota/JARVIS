@@ -48,7 +48,7 @@ async function memory() {
 
 async function research() {
   const reports = await call('reports');
-  return page('Research and files', 'I collect sources from Wikipedia and the news, then write a short report with links.',
+  return page('Research and files', 'Sage finds and reads good sites, Scout looks at the best one on your screen, and I explain it in Notepad or Paint.',
     adder('A topic, for example electric scooters in India', 'Research it', async (text) => { await call('send', { text: `deep research ${text}` }); say('Looking into it. The report will appear here.'); }),
     part('Your files', h('div', { class: 'list' }, h('li', { style: 'list-style:none' }, icon('file'), h('div', {}, h('b', {}, 'Read a file and answer questions about it'), h('small', {}, 'PDF, Word, CSV, text, code or a picture. You can also drop a file on me.')),
       h('button', { class: 'btn', onclick: () => call('ui', { name: 'pick_file' }) }, 'Choose file')))),
@@ -146,6 +146,7 @@ async function settings() {
   };
   const hidden = h('textarea', { rows: 3, 'aria-label': 'Private windows', onchange: () => put('private_windows')(hidden.value.split(',')) }, v.private_windows.join(', '));
   return page('Settings', '',
+    part('Thinking', h('div', { class: 'box' }, row('AI', 'Groq is free. Claude is paid for by your own API key in the .env file. You can also say “use Claude” or “use Groq”.', choose('ai', 'AI', [['groq', 'Groq'], ['claude', 'Claude']])))),
     part('Listening and voice', h('div', { class: 'box' },
       row('When I listen', 'Asleep means the microphone is closed.', choose('listen', 'When JARVIS listens', [['always', 'Always'], ['push', 'When asked']])),
       row('Speak out loud', '', toggle('voice_on', 'Speak out loud')),

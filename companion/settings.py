@@ -7,6 +7,7 @@ FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
 
 DEFAULTS = {
     "welcomed": False,             # first-run card shown
+    "ai": "groq",                  # groq | claude
     "listen": "always",            # always | push
     "size": 1.0,                   # 0.7 - 1.5
     "movement": "playful",         # still | gentle | playful
@@ -26,7 +27,7 @@ DEFAULTS = {
     "place": None,                 # {"screen": name, "x": 0-1, "y": 0-1}
 }
 LIMITS = {"size": (0.7, 1.5), "energy": (0, 1), "voice_rate": (120, 320), "voice_volume": (0, 1)}
-CHOICES = {"listen": ("always", "push"), "movement": ("still", "gentle", "playful")}
+CHOICES = {"ai": ("groq", "claude"), "listen": ("always", "push"), "movement": ("still", "gentle", "playful")}
 
 
 def load():

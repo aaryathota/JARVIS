@@ -46,7 +46,7 @@ class Companion(QObject):
         self.home = None
         self._then, self._flying = None, False
         self.inbox = queue.SimpleQueue()
-        self._voices = None
+        self._voices, self.team = None, []
 
         self.brain = Brain(self.later)
         self.services = Services(self)
@@ -225,6 +225,17 @@ class Companion(QObject):
         self.push("learned", data)
         self.bubble_say("I'll remember: " + data["text"][0].lower() + data["text"][1:] if data["text"] else "")
 
+    def _on_ai(self, data):
+        self.settings["ai"] = data["name"]
+
+    def _on_team(self, data):
+        """The agents for one job come out together, and go home after it unless you called them yourself"""
+        if data["names"]:
+            self.team = [n for n in data["names"] if n not in self.crew.agents]
+            self.crew.call_out(data["names"])
+        else:
+            self.crew.send_home(self.team)
+
     def _on_report(self, data):
         self.push("report", {"name": os.path.basename(data["path"])} if data["path"] else None)
 
@@ -323,7 +334,8 @@ class Companion(QObject):
             self._change(*value)
         elif name == "capture":
             windows.hide_from_capture([self.robot, self.bubble, self.panel, self.centre, *self.crew.windows()], value[0])
-            QTimer.singleShot(60 if value[0] else 0, value[1].set)
+            done = value[1]        # never hand Qt `done.set` itself: the other thread drops `done` at once, which cuts Qt's connection
+            QTimer.singleShot(60 if value[0] else 0, lambda: done.set())        # from that thread while this one uses it, and he crashes
 
     def _on_key(self, name):
         if name == "key_toggle":

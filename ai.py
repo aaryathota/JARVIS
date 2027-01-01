@@ -1,16 +1,28 @@
 """
-AI Module - Restored
-Handles basic AI operations and decision making with context awareness
+Talks to the AI you chose: Groq (free) or Claude (paid, needs ANTHROPIC_API_KEY). use("claude") switches at once.
+
+If Claude can't answer (no credit, no key, no internet) Groq answers instead, and `problem` says why. What JARVIS remembers
+about you and the conversation is kept on this PC and sent along with a question, so both know the same things.
+Always on Groq: hearing you (Whisper), choosing which feature a command is for, and noticing facts worth remembering.
 """
 
+import base64
+import importlib.util
+import io
 import json
 import os
 import re
 from groq import Groq
 from dotenv import load_dotenv
+import jarvis_events
 from conversation_memory import add_to_memory, get_context_for_query
 
-load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
+_ENV = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+load_dotenv(_ENV)
+
+CLAUDE_MODEL = os.getenv("CLAUDE_MODEL", "").strip() or "claude-opus-5-6"
+chosen = "groq"             # the robot's settings change this, through use()
+problem = ""                # why Claude couldn't answer the last question
 
 _client = None
 
@@ -43,9 +55,56 @@ def _get_client():
     return _client
 
 
-def ask_groq(content, max_tokens=500, model="openai/gpt-oss-120b"):
-    """Send exactly `content` (text, or text and a picture) and return the answer, or None.
-    Unlike ask_ai_text it adds no JARVIS persona or past conversation, and remembers nothing."""
+def _claude_key():
+    load_dotenv(_ENV)                                  # a key added to .env while JARVIS runs works without a restart
+    return os.getenv("ANTHROPIC_API_KEY", "").strip()
+
+
+def use(name):
+    """Switch to "groq" or "claude". Returns what stands in the way, or ''."""
+    global chosen, problem
+    if name == "claude":
+        if not _claude_key():
+            return "I need a Claude key first. Put it in the .env file as ANTHROPIC_API_KEY, then ask me again."
+        if importlib.util.find_spec("anthropic") is None:
+            return "The anthropic package isn't installed yet, so I can't reach Claude."
+    chosen, problem = name, ""
+    return ""
+
+
+def _ask_claude(content, big=False):
+    """Claude's answer as text, or None. `content` is text or a list of Claude content blocks."""
+    global problem
+    before = problem
+    try:
+        import anthropic
+        client = anthropic.Anthropic(api_key=_claude_key(), timeout=180 if big else 60, max_retries=1)
+        answer = client.beta.messages.create(
+            model=CLAUDE_MODEL, max_tokens=16000,      # room for its thinking too; the prompts set the length
+            output_config={"effort": "medium" if big else "low"}, messages=[{"role": "user", "content": content}],
+            betas=["server-side-fallback-2026-07-01"], fallbacks="default")      # another Claude answers if this one declines
+        text = "".join(block.text for block in answer.content if block.type == "text").strip()
+        if answer.stop_reason != "refusal" and text:
+            problem = ""
+            return text
+        problem = "it declined that one"
+    except ImportError:
+        problem = "the anthropic package isn't installed"
+    except anthropic.AuthenticationError:
+        problem = "it didn't accept the key in .env"
+    except anthropic.RateLimitError:
+        problem = "it is busy, or you reached its limit"
+    except anthropic.APIStatusError as e:
+        problem = "your Claude API account has no credit left" if "credit balance" in str(e).lower() else f"it had a problem ({e.status_code})"
+    except anthropic.APIConnectionError:
+        problem = "I couldn't reach it"
+    print(f"[CLAUDE] {problem}. Using Groq for this one.")
+    if problem != before:                              # say it once, not at every question
+        jarvis_events.emit("line", text=f"Claude didn't answer: {problem}. Groq is answering instead.")
+    return None
+
+
+def _ask_groq(content, max_tokens, model="openai/gpt-oss-120b"):
     try:
         client = _get_client()
         if client is None:
@@ -60,7 +119,31 @@ def ask_groq(content, max_tokens=500, model="openai/gpt-oss-120b"):
         return None
 
 
-def vision_model():
+def ask_ai(prompt, max_tokens=500, model=None):
+    """Send exactly `prompt` and return the answer, or None. Unlike ask_ai_text it adds no JARVIS persona or past
+    conversation, and remembers nothing. `model` asks for that Groq model, whichever AI is chosen."""
+    if model:
+        return _ask_groq(prompt, max_tokens, model)
+    return (chosen == "claude" and _ask_claude(prompt, big=max_tokens >= 2000)) or _ask_groq(prompt, max_tokens)
+
+
+def ask_picture(picture, prompt, size=1600):
+    """Ask about one picture (a PIL image); the answer, or None"""
+    picture = picture.convert("RGB")
+    picture.thumbnail((size, size))
+    data = io.BytesIO()
+    picture.save(data, "JPEG", quality=88)
+    data = base64.b64encode(data.getvalue()).decode()
+    if chosen == "claude" and (answer := _ask_claude([
+            {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": data}},
+            {"type": "text", "text": prompt}])):
+        return answer
+    model = _vision_model()
+    return model and _ask_groq([{"type": "text", "text": prompt},
+                                {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + data}}], 2000, model)
+
+
+def _vision_model():
     """A Groq model that can see pictures (their names change, so ask which there are)"""
     try:
         client = _get_client()
@@ -74,58 +157,23 @@ def vision_model():
 
 
 def ask_ai_text(prompt, max_tokens=None, use_context=True):
-    """Query Groq API for text responses with optional context"""
-    try:
-        client = _get_client()
-        if client is None:
-            return None
-        
-        # Add conversation context if enabled
-        enhanced_prompt = prompt
-        if use_context:
-            context = get_context_for_query(prompt)
-            if context:
-                enhanced_prompt = f"{context}\n\nUser query: {prompt}"
-
-        detailed = _wants_detail(prompt)
-        answer_style = (
-            "Give a thorough, structured answer with useful detail."
-            if detailed else
-            "Answer concisely by default: 1-4 sentences or a short bullet list. "
-            "Use only the most relevant and recent information. Do not add background "
-            "the user did not request."
-        )
-        enhanced_prompt = (
-            "You are JARVIS, a practical assistant. "
-            f"{answer_style} If the user asks for current information, be clear about "
-            "what is known and do not invent facts.\n\n" + enhanced_prompt
-        )
-        token_limit = max_tokens or (900 if detailed else 260)
-        
-        # Call Groq API
-        response = client.chat.completions.create(
-            model="openai/gpt-oss-120b",
-            extra_body={"reasoning_effort": "low"},
-            messages=[{"role": "user", "content": enhanced_prompt}],
-            max_tokens=token_limit
-        )
-        
-        result = response.choices[0].message.content or ""
-        print(f"[GROQ] Success: {len(result)} chars")
-        
-        # Store in conversation memory
+    """A conversational answer as JARVIS, knowing what was said before; None if no AI can be reached"""
+    context = get_context_for_query(prompt) if use_context else ""
+    detailed = _wants_detail(prompt)
+    answer_style = (
+        "Give a thorough, structured answer with useful detail."
+        if detailed else
+        "Answer concisely by default: 1-4 sentences. "
+        "Use only the most relevant and recent information. Do not add background "
+        "the user did not request.")
+    result = ask_ai(
+        f"You are JARVIS, a practical assistant. {answer_style} Your answer is read aloud: plain sentences, no Markdown, "
+        "tables or links. If the user asks for current information, be clear about what is known and do not invent "
+        "facts.\n\n" + (f"{context}\n\nUser query: {prompt}" if context else prompt), max_tokens or (900 if detailed else 400))
+    if result:
         add_to_memory(prompt, result)
-        
-        return result
-        
-    except json.JSONDecodeError:
-        print("[GROQ] ERROR: legacy credentials.json is not valid JSON")
-    except KeyError as e:
-        print(f"[GROQ] ERROR: {e} not found in credentials")
-    except Exception as e:
-        print(f"[GROQ] ERROR: {type(e).__name__}: {str(e)[:100]}")
-    
-    return None
+    return result
+
 
 def decide_action(query):
     """
@@ -165,5 +213,5 @@ def handle_casual_query(command):
             return response
     
     # For all other queries, use AI to answer
-    print("[AI] Using Groq AI for response")
+    print("[AI] Answering")
     return ask_ai_text(command, use_context=True)

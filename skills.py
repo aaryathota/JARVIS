@@ -1,5 +1,5 @@
 """
-Commands for the newer skills: seeing the screen, long-term memory, files and deep research.
+Commands for the newer skills: seeing the screen, long-term memory, files, research, and which AI answers.
 handle() returns True when it dealt with the command. Runs before the AI router, like quick_commands.
 """
 
@@ -10,6 +10,8 @@ import file_reader
 import jarvis_events
 import long_memory
 import screen_reader
+import tasks
+from companion import settings
 
 _POLITE = re.compile(r"^(?:(?:hey|ok|okay|hi)\s+)?(?:jarvis[, ]+)?(?:(?:can|could|will|would) you\s+)?(?:please\s+)?", re.I)
 
@@ -18,11 +20,27 @@ def handle(command, say):
     c = _POLITE.sub("", (command or "").strip()).strip(" .!?")
     plain = re.sub(r"[^\w\s]", "", c.lower()).strip()
     try:
-        return _memory(c, plain, say) or _look(c, say) or _research(c, say)
+        return _which_ai(plain, say) or _memory(c, plain, say) or _look(c, say) or _research(c, say)
     except Exception as e:
         print(f"[SKILLS ERROR] {type(e).__name__}: {e}")
         say("Something went wrong with that. The log has the details.")
         return True
+
+
+def _which_ai(plain, say):
+    import ai
+    if m := re.fullmatch(r"(?:use|switch (?:to|over to)|change to|go (?:back )?to) (claude|cloud|groq|grok|grock)(?: ai| api)?(?: instead| now)?", plain):
+        name = "claude" if m[1] in ("claude", "cloud") else "groq"
+        trouble = ai.use(name)
+        if not trouble:
+            settings.save({**settings.load(), "ai": name})
+            jarvis_events.emit("ai", name=name)
+        say(trouble or f"Okay, I'm using {name.title()} now.")
+        return True
+    if re.fullmatch(r"(?:what|which) (?:ai|model|brain) are you (?:using|running|on)(?: now| right now)?|are you using (?:claude|groq)(?: now)?", plain):
+        say(f"I'm using {ai.chosen.title()}." + (f" But last time, {ai.problem}." if ai.chosen == "claude" and ai.problem else ""))
+        return True
+    return False
 
 
 def _memory(c, plain, say):
@@ -65,16 +83,41 @@ def _look(c, say):
 
 
 def _research(c, say):
-    m = re.fullmatch(r"(?:do |run |start )?(?:a |some )?deep[- ]?(?:research|dive)(?: (?:on|about|into|for))? (.+)", c, re.I) \
-        or re.fullmatch(r"research (.+?) (?:in depth|in detail|properly|for me)", c, re.I)
-    if not m:
+    m = re.fullmatch(r"(?:(?:do|run|start|conduct|make|perform)(?: me)? )?(?:(?:a|an|some) )?(?:(?:deep|proper|detailed|full|in[- ]depth)[- ]?)?"
+                     r"(?:research|deep[- ]?dive)(?: (?:on|about|into|for))? (.+)", c, re.I)
+    if not m or re.match(r"(?:papers?|projects?|team|was|is)\b", m[1], re.I):
         return False
-    jarvis_events.emit("intent", name="research")
-    from deep_research import research
-    summary, path = research(m.group(1))
-    say(summary + (" The full report with its sources is in the reports folder." if path else ""))
-    jarvis_events.emit("report", path=path)
+    topic, show_in = research_topic(m[1])
+    research(topic, say, show_in)
     return True
+
+
+def research_topic(text):
+    """("electric cars in depth and draw it in paint") -> ("electric cars", "paint")"""
+    show_in = ""
+    if m := re.search(r"[, ]+(?:and )?(?:(?:then )?(?:show|put|write|draw|open|explain|give)(?: (?:it|that|them|me|everything))* )?(?:in|on|with|using) (?:a )?"
+                      r"(notepad|(?:ms |microsoft )?paint)$", text, re.I):
+        text, show_in = text[:m.start()], "paint" if "paint" in m[1].lower() else "notepad"
+    return re.sub(r"\s+(?:in depth|in detail|deeply|properly|for me)$", "", text, flags=re.I).strip(), show_in
+
+
+def research(topic, say, show_in=""):
+    """The agents research it together"""
+    jarvis_events.emit("intent", name="research")
+    jarvis_events.emit("team", names=["sage", "scout"])
+    try:
+        if re.fullmatch(r"(?:this|that|it|what(?:'?s| is) on (?:my|the) screen|(?:this|my|the) (?:page|screen|topic|article))", topic, re.I):
+            tasks.step("screen", "Reading your screen for the topic")
+            topic = screen_reader.topic()
+            if not topic:
+                say("I couldn't tell what to research from your screen. Say the topic and I'll start.")
+                return
+        import deep_research
+        summary, path = deep_research.research(topic, show_in)
+        say(summary)
+        jarvis_events.emit("report", path=path)
+    finally:
+        jarvis_events.emit("team", names=[])
 
 
 def read_file(path, say):

@@ -33,6 +33,8 @@ def stop_speaking():
 
 def _for_the_ear(text):
     """Without the symbols a voice would read out: **bold**, # headings, `code`, emoji"""
+    text = re.sub(r"\[([^\]]+)\]\([^)]*\)|\[\d+\]", lambda m: m[1] or "", text)      # [title](link), [2]
+    text = re.sub(r"(?m)^\s*(?:[-•]|\d+[.)])\s+|^[\s|:-]+$", "", text)            # bullets, table lines
     text = re.sub(r"https?://\S+", "the link", text)
     text = re.sub(r"[*_`#|>]+", " ", text)
     return re.sub(r"[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F]", "", text)

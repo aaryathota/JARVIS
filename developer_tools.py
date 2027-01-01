@@ -6,7 +6,7 @@ import re
 import subprocess
 
 import clipboard
-from ai import ask_groq
+from ai import ask_ai
 from ai_features import OFFLINE, subject
 
 COPY_FIRST = "Copy the code first, then ask me again."
@@ -29,14 +29,14 @@ class DeveloperTools:
         code = subject(command, ["explain", "code", "snippet", "programming", "please"])
         if not code:
             return COPY_FIRST
-        return ask_groq("Explain this code, or programming topic, to a student in at most five short spoken sentences. "
+        return ask_ai("Explain this code, or programming topic, to a student in at most five short spoken sentences. "
                         f"No markdown.\n\n{code}", 700) or OFFLINE
 
     def debug_code(self):
         code = clipboard.text()[:8000]
         if not code:
             return COPY_FIRST
-        return ask_groq("Find the real bugs in this code. In at most five short spoken sentences say what is wrong, where, "
+        return ask_ai("Find the real bugs in this code. In at most five short spoken sentences say what is wrong, where, "
                         f"and the fix. If you see none, say so. No markdown.\n\n{code}", 900) or OFFLINE
 
     def test_api(self, command):

@@ -75,6 +75,9 @@ def _groq_key():
 
 
 def _ask_groq(prompt):
+    import ai
+    if ai.chosen == "claude" and (answer := ai.ask_ai(prompt, 2000)):
+        return answer
     from groq import Groq
 
     client = Groq(api_key=_groq_key())

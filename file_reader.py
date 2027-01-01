@@ -91,9 +91,9 @@ def ask(question="Tell me what this is and the most important points."):
         from screen_reader import ask_picture
         answer = ask_picture(Image.open(current["picture"]), rules)
     else:
-        from ai import ask_groq
+        from ai import ask_ai
         cut = len(current["text"]) > MAX_CHARS
-        answer = ask_groq(f"{rules}{' Only the first part of the file is shown; mention that.' if cut else ''}\n\nFILE:\n"
+        answer = ask_ai(f"{rules}{' Only the first part of the file is shown; mention that.' if cut else ''}\n\nFILE:\n"
                           f"{current['text'][:MAX_CHARS]}", 1500)
     if not answer:
         return "I couldn't reach the AI just now. Try again in a minute."

@@ -139,11 +139,11 @@ def test_forget_it_is_not_about_memories(memory):
 
 def test_only_statements_about_the_user_are_learned(memory, monkeypatch):
     import ai
-    monkeypatch.setattr(ai, "ask_groq", lambda *a, **k: "The user studies IT")
+    monkeypatch.setattr(ai, "ask_ai", lambda *a, **k: "The user studies IT")
     assert memory.learn("i study it at college in mumbai") == ["The user studies IT"]
     assert memory.learn("what is my name?") == []
     assert memory.learn("open my downloads folder now") == []
-    monkeypatch.setattr(ai, "ask_groq", lambda *a, **k: "NONE")
+    monkeypatch.setattr(ai, "ask_ai", lambda *a, **k: "NONE")
     assert memory.learn("i think my day was okay") == []
 
 
@@ -462,3 +462,100 @@ def test_open_pages_do_not_take_each_others_answers():
     from pathlib import Path
     page = Path(brains.__file__).parent / "web" / "ui.js"
     assert "number = Math.floor(Math.random() * 1e9)" in page.read_text(encoding="utf-8")
+
+
+def test_qt_never_holds_another_threads_event():
+    """QTimer.singleShot(0, done.set) crashed him at "what's on my screen": the waiting thread dropped `done` while Qt used it"""
+    from pathlib import Path
+    for file in Path(brains.__file__).parent.glob("*.py"):
+        assert not [line for line in file.read_text(encoding="utf-8").splitlines() if "singleShot(" in line and ".set)" in line]
+
+
+@pytest.mark.parametrize("said,command", [
+    ("Sage research electric cars", "research electric cars"), ("hey Jarvis tell Sage to research ui design", "research ui design"),
+    ("Penny, remind me at 6", "remind me at 6"), ("dash cam prices", "dash cam prices"), ("tube stations near me", "tube stations near me")])
+def test_an_agents_name_is_not_part_of_the_command(said, command):
+    assert tasks.for_agent(said) == command
+
+
+@pytest.mark.parametrize("said,topic", [
+    ("conduct a deep research on electric cars", ("electric cars", "")), ("research ui design in depth and show it in paint", ("ui design", "paint")),
+    ("do research on solar panels in notepad", ("solar panels", "notepad")), ("my research paper is due", None), ("research papers", None)])
+def test_research_requests(monkeypatch, said, topic):
+    asked = []
+    monkeypatch.setattr(skills, "research", lambda t, say, show_in="": asked.append((t, show_in)))
+    assert skills._research(said, print) is (topic is not None) and asked == ([topic] if topic else [])
+
+
+class _Claude:
+    """Stands in for the anthropic package"""
+    def __init__(self, reply):
+        import types
+        kinds = {n: type(n, (Exception,), {}) for n in ("AuthenticationError", "RateLimitError", "APIStatusError", "APIConnectionError")}
+        self.asked, outer = [], self
+
+        def create(**request):
+            outer.asked.append(request)
+            if isinstance(reply, str) and reply in kinds:
+                raise kinds[reply]("your credit balance is too low")
+            return types.SimpleNamespace(stop_reason="refusal" if reply is None else "end_turn", content=[
+                types.SimpleNamespace(type="thinking", thinking=""), types.SimpleNamespace(type="text", text=reply or "")])
+        messages = types.SimpleNamespace(create=create)
+        self.module = types.SimpleNamespace(**kinds, Anthropic=lambda **_: types.SimpleNamespace(beta=types.SimpleNamespace(messages=messages)))
+
+
+@pytest.mark.parametrize("reply,answer,problem", [
+    ("Hi from Claude", "Hi from Claude", ""), (None, "from groq", "declined"), ("APIConnectionError", "from groq", "reach"),
+    ("AuthenticationError", "from groq", "key"), ("RateLimitError", "from groq", "limit")])
+def test_claude_answers_and_groq_steps_in(monkeypatch, reply, answer, problem):
+    import sys
+    import ai
+    fake = _Claude(reply)
+    monkeypatch.setitem(sys.modules, "anthropic", fake.module)
+    monkeypatch.setattr(ai, "_ask_groq", lambda *a, **k: "from groq")
+    monkeypatch.setattr(ai, "chosen", "claude")
+    monkeypatch.setattr(ai, "problem", "")
+    assert ai.ask_ai("hello") == answer and problem in ai.problem
+    assert fake.asked[0]["model"] == ai.CLAUDE_MODEL and "temperature" not in fake.asked[0]
+    assert ai.ask_ai("hello", model="openai/gpt-oss-20b") == "from groq" and len(fake.asked) == 1      # a named Groq model stays Groq
+
+
+def test_no_claude_without_a_key(monkeypatch):
+    import ai
+    monkeypatch.setattr(ai, "chosen", "groq")
+    monkeypatch.setattr(ai, "_claude_key", lambda: "")
+    said = []
+    assert skills.handle("use Claude", said.append) and "ANTHROPIC_API_KEY" in said[0] and ai.chosen == "groq"
+
+
+def test_scout_only_looks_at_the_research_page(monkeypatch):
+    import deep_research as team
+    monkeypatch.setattr(team.webbrowser, "open", lambda url: None)
+    monkeypatch.setattr(screen_reader, "full_screen", lambda: False)
+    monkeypatch.setattr(screen_reader, "private_window", lambda: "")
+    monkeypatch.setattr(tasks, "pause", lambda s: None)
+    titles = iter(["Ten usability heuristics - Chrome"])
+    monkeypatch.setattr(screen_reader, "front_title", lambda: next(titles))
+    monkeypatch.setattr(screen_reader, "capture", lambda only_window: ("picture", "WhatsApp"))
+    monkeypatch.setattr(team.ai, "ask_picture", lambda *a: pytest.fail("he looked at another window"))
+    assert team.scout({"title": "Ten Usability Heuristics", "url": "https://x.y"}, "ui design") == ""
+
+
+def test_a_stopped_task_goes_no_further(brain):
+    going = threading.Event()
+
+    def work():
+        going.wait(2)
+        tasks.step("research", "never shown")
+    task = tasks.start("research cars", work, "research")
+    task.cancel.set(), going.set()
+    time.sleep(.2)
+    assert task.note == "" and task not in tasks.running()
+
+
+def test_the_picture_survives_whatever_the_ai_sends(tmp_path, monkeypatch):
+    import deep_research as team
+    monkeypatch.setattr(team.ai, "ask_ai", lambda *a: '{"title": 5, "cards": ["x", {"heading": null, "points": ["' + "long words " * 40 + '", 3]}], "colours": ["red", "#ff8800"], "steps": "no"}')
+    board = team._board("ui design", "report")
+    assert board["colours"] == ["#ff8800"] and len(board["cards"]) == 1 and board["steps"] == []
+    assert os.path.getsize(team.draw(board, str(tmp_path / "a.png"))) > 1000

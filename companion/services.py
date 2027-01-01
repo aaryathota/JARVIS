@@ -224,6 +224,10 @@ class Services:
         value = settings.clean(key, value)
         if value is None:
             raise Problem("That value doesn't work here.")
+        if key == "ai":
+            import ai
+            if trouble := ai.use(value):
+                raise Problem(trouble)
         self.app.change(key, value)
 
     def test_voice(self):
