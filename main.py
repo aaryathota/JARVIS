@@ -27,6 +27,7 @@ import checker
 import deep_research
 import agent
 import builder
+import designer
 import hands
 import inbox
 import long_memory
@@ -638,7 +639,8 @@ def execute(command):
     if name := learned.find(command):
         learned.run(name, speak_and_ui)
         return
-    if builder.handle(original_command, speak_and_ui):           # before apps: "open Smart Search" is the project he built
+    # before apps and windows: "open Smart Search" is the project he built, and "draw a login screen in Figma" isn't for Paint
+    if builder.handle(original_command, speak_and_ui) or designer.handle(original_command, speak_and_ui):
         return
     if name := workflow_manager.find(command):
         jarvis_events.emit("intent", name="workflow")
@@ -728,6 +730,9 @@ def execute(command):
         return
     if intent == "office":
         office.work(original_command, speak_and_ui)
+        return
+    if intent == "design":
+        designer.order(original_command, speak_and_ui)
         return
     if intent == "agent":
         agent.run(original_command, speak_and_ui)

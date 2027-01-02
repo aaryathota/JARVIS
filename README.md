@@ -95,7 +95,7 @@ it is, who is on it and for how long. "What are you doing" lists them, "stop" en
 | Sage | Finds and reads good sites | "Research electric cars in depth" |
 | Clipper | Shorts and Reels | "Run today's plan" |
 | Penny | Email, reminders, todos | "Remind me at 6 to call mum" |
-| Dash | Apps, Word and Excel, quick PC jobs | "Open Spotify" |
+| Dash | Apps, Word, Excel, PowerPoint, Figma, quick PC jobs | "Open Spotify" |
 | Vera | Checks the others' work | "Use Vera to check that", "are you sure?" |
 
 Call them by name ("Sage, research cars", "ask Penny to remind me at 6") or ask "who are your agents?" and "what does Vera do?".
@@ -128,6 +128,16 @@ set UV_TOOL_DIR=tools\windows&& set UV_TOOL_BIN_DIR=tools\windows\bin&& uv tool 
 Claude writes the whole program or website in a folder of its own; it can't read, change or run anything else. Then he asks once, and after your typed yes he installs
 what it needs into that folder, tests it, has mistakes fixed and opens it. Later: "run my project", "stop my project", "add a dark mode to the project". It needs Claude, and
 the program then runs with your rights like any other, without JARVIS's keys and passwords.
+
+### Designs in Figma
+
+"Design a landing page for a gym in Figma": Claude makes a desktop and a mobile version as real, editable layers in your own Figma, and the file opens so you can watch.
+Later: "make the heading bigger in my design", "change the green to blue in the Figma design", "open my design". For a file of your own, type the change with its link.
+
+- It needs Claude, and Figma connected to it once: `claude mcp add --transport http --scope user figma https://mcp.figma.com/mcp`, then `/mcp` in Claude Code to sign in
+- Before every change he has a version of the file saved, so you can go back with Figma's version history
+- He can only touch designs he made and files you gave the link of. Each job takes up to 7 drawing calls to Figma; Figma's free plan has a small number of calls a month
+- He has no photos: he leaves marked frames for them
 
 ### Skills you teach him
 
@@ -217,9 +227,11 @@ Your home city and the caption style are in `settings.json`. The old web dashboa
 - "Type Hello Ravi, see you at 5": types into the window in front, when you say it out loud
 - "Flip a coin", "roll a dice", "play rock paper scissors"
 
-*Word and Excel* (they have to be installed):
+*Word, Excel and PowerPoint* (they have to be installed):
 - "Write a leave letter in Word for two days", "make a budget sheet in Excel with a pie chart"
 - With a file open: "add a total row in Excel", "make the second paragraph of my Word document shorter". The AI you chose reads that file to do it
+- "Make a presentation about solar power with 6 slides", then "add a slide about costs after this one", "make slide 3 shorter", "use darker colours in the presentation",
+  "move slide 5 to the start", "add speaker notes to this slide". He makes text, tables and colours, not pictures, charts or animations
 - "Undo that", "save the document as leave letter" (into Documents, JARVIS). He writes while you watch, scrolls to where he is working, never saves until you ask and never runs macros. Google Sheets isn't supported
 
 *Workflows:* "run my morning routine", "start study session", "coding session", "channel check", "client work", "take a break", "wind down".

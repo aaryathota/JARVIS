@@ -260,7 +260,7 @@ def _about_what_is_open(words):
 
 def clear_order(text):
     """It can hardly be anything but an order for a computer, so for a while after the last one it needs no name"""
-    return bool(re.match(r"(?:(?:please|now|and|then|ok|okay|no|can you|could you) )*(?:(?:undo|maximi[sz]e|minimi[sz]e)$|(?:open|close|maximi[sz]e|minimi[sz]e|draw|undo|save|search|play) \w+|(?:make|write|add|put|type|insert)\b.* (?:in|on) (?:excel|word|paint|notepad)\b)", _tidy(text), re.I))
+    return bool(re.match(r"(?:(?:please|now|and|then|ok|okay|no|can you|could you) )*(?:(?:undo|maximi[sz]e|minimi[sz]e)$|(?:open|close|maximi[sz]e|minimi[sz]e|draw|undo|save|search|play) \w+|(?:make|write|add|put|type|insert)\b.* (?:in|on) (?:excel|word|power ?point|figma|paint|notepad)\b)", _tidy(text), re.I))
 
 
 def for_him(text):

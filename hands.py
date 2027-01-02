@@ -424,7 +424,7 @@ _COLOURS = ("black", "gray", "light gray", "white", "dark red", "red", "pink", "
 _THEIRS = {"blue": "indigo", "pink": "rose", "light green": "lime", "light blue": "light turquoise", "grey": "gray"}          # what Paint calls them
 
 
-_PROGRAMS = {"excel": "Excel", "winword": "Word", "mspaint": "Paint"}
+_PROGRAMS = {"excel": "Excel", "winword": "Word", "powerpnt": "PowerPoint", "mspaint": "Paint"}
 _worked = ["", -999]                                  # where he last made or changed something, and when
 _EDIT = re.compile(r"(?:add|insert|change|rename|replace|rewrite|fix|sort|fill|remove|delete|erase|highlight|underline|format|shorten|translate|calculate|colou?r|paint|bold|centre|center|put|include|write|set"
                    r"|(?:make|give|turn) (?:it|the|this|that|these|those|them|all|my|him|her|every))\b(?! (?:up|off|on)$)", re.I)
@@ -438,7 +438,7 @@ def worked(program):
 
 
 def editing(command):
-    """Excel, Word or Paint if this is an order to change what is open there: the one in front, else what he worked on a moment ago"""
+    """Excel, Word, PowerPoint or Paint if this is an order to change what is open there: the one in front, else what he worked on a moment ago"""
     if not _EDIT.match(command) or _ELSEWHERE.search(command):
         return ""
     seen = windows()

@@ -8,7 +8,7 @@ import time
 
 RESEARCHING = {"research", "news", "screen", "reading", "open_website", "weather", "directions", "restaurant", "maps",
                "check_email", "events_summary", "memory_recall", "check", "find_file", "clipboard", "briefing"}
-WORKING = {"office", "daily_clips", "youtube_shorts", "clip_live", "instagram_reels", "website_builder", "project_starter", "send_email",
+WORKING = {"office", "design", "daily_clips", "youtube_shorts", "clip_live", "instagram_reels", "website_builder", "project_starter", "send_email",
            "media", "workflow", "system", "developer", "channel_management", "make_suggestions"}
 # Commands that DO something, so finishing one is worth a smile (answering a question isn't)
 DOES = WORKING - {"system", "developer", "make_suggestions"} | {"reminder", "todo", "calendar", "alerts", "expense", "memory_save",

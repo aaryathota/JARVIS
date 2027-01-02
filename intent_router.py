@@ -87,7 +87,8 @@ INTENTS = {
              "write a note or take notes in Notepad, draw something in Paint, or do several such steps in a row.",
     "agent": "A whole job of several steps that needs real websites, or websites and files together, done for the user from start to finish: compare products or prices and list them, "
              "find flights, hotels, jobs or courses that fit, collect things from sites into Excel, fill in an online form. Not one simple step, and not a plain question.",
-    "office": "Write or change something in Microsoft Word or Excel: a document, letter, report, spreadsheet, budget, table, formula or chart.",
+    "office": "Write or change something in Microsoft Word, Excel or PowerPoint: a document, letter, report, spreadsheet, budget, table, formula, chart, presentation or slide.",
+    "design": "Draw or change a design in Figma: a mockup of a website or app screen. Only if Figma, a mockup or a design made there is meant; a website that should work is website_builder.",
     "robot": "About JARVIS himself, the little robot on the screen. target = exactly one of: " + ", ".join(ROBOT) + ". tag = any chasing or hiding game with him; "
              "sleep = he should rest or stop listening for now; quiet = he should talk less.",
     "ignore": "Overheard talk that is NOT addressed to JARVIS: people talking to each other, a TV or video "
