@@ -328,6 +328,7 @@ def _tidy(text):
     text = re.sub(r"\b(?:j[aeo]+r?v[iaeo]+[sz]h?|jarvi)\b", "Jarvis", text, flags=re.I)
     text = re.sub(r"^(?:here'?s|here is|he'?s|hay|a)[, ]+(?=Jarvis\b)", "Hey ", text, flags=re.I)
     text = re.sub(r"\b((?:draw|sketch)\b.* (?:on|in|with)(?: ms| microsoft)?) (?:pint|paints|pain|point)\b", r"\1 Paint", text, flags=re.I)
+    text = re.sub(r"\b(?:onwards?|on ward|on world)[.?!]*$", "on Word", text, flags=re.I)
     text = re.sub(r"\bclod\b", "Claude", text, flags=re.I)
     text = re.sub(r"[,!?;…\"]+|\.+(?=\s|$)", " ", text.replace("’", "'"))
     return " ".join(text.split())

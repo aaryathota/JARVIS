@@ -197,6 +197,7 @@ def test_a_pause_after_for_and_misheard_hey():
     assert voice._UNFINISHED.search("Hey Jarvis search steam for") and not voice._UNFINISHED.search("Jarvis open steam")
     assert voice._tidy("Here's Jarvis, search Steam for") == "Hey Jarvis search Steam for" and voice._tidy("Here's the plan.") == "Here's the plan"
     assert voice._tidy("Can you draw me a nail website on Pint?") == "Can you draw me a nail website on Paint"
+    assert voice._tidy("Jarvis, write a leave letter onward.") == "Jarvis write a leave letter on Word"
 
 
 @pytest.mark.parametrize("reply,claims", [("Searching Steam for you now.", True), ("Sure! I'm opening Spotify for you.", True), ("Okay, let me look that up for you.", True),
