@@ -13,6 +13,7 @@ import hands
 import jarvis_events
 import navigation as nav
 import recent
+from system_stats import system_stats
 
 _POLITE = re.compile(r"^(?:(?:hey|ok|okay|hi|hello|yo|no|so|and|now|then)[, ]+)*(?:jarvis[, ]+)?(?:(?:can|could|will|would) you\s+)?(?:please\s+)?")
 
@@ -82,6 +83,12 @@ def _time_and_pc(c, say):
         b = psutil.sensors_battery()
         say(f"Battery is at {b.percent:.0f} percent{', charging' if b.power_plugged else ''}." if b
             else "I can't read a battery on this PC.")
+    elif re.fullmatch(r"how(?:'?s| is| are|re) (?:my|the|our) (?:youtube )?(?:channel|shorts|youtube|videos)(?: channel| shorts)? (?:doing|going|performing)(?: today| so far)?|(?:show|tell)(?: me)? my (?:youtube |channel |shorts )+(?:stats|numbers|views)|how many views (?:do i have|did i get|have i got|do my shorts have)", c):
+        import clip_plan
+        say(clip_plan.channel_line())
+    elif re.fullmatch(r"how much (?:free )?(?:storage|(?:disk |hard drive )?space|disk)(?: space)? (?:is (?:left|free|available)|do i have(?: left)?|have i got(?: left)?)(?: on (?:my|this|the) (?:pc|laptop|computer|disk|drive))?", c):
+        disk = system_stats.get_disk_stats()
+        say(f"{disk['free_gb']:.0f} gigabytes are free, out of {disk['total_gb']:.0f}." if disk else "I couldn't read the disk.")
     elif m := re.fullmatch(r"(?:set |turn )?(?:the )?volume (?:to |at )?(\d{1,3})(?: ?percent)?", c):
         pc.set_volume(int(m.group(1)))
     elif re.fullmatch(r"lock (?:my |the |this )?(?:pc|computer|laptop|screen)", c):

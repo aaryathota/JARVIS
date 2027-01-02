@@ -17,5 +17,5 @@ def fresh(monkeypatch, tmp_path):
     monkeypatch.setattr(hands, "BOXES", {})            # searches open directly: no real typing
     monkeypatch.setattr(hands, "find_window", lambda name: None)
     monkeypatch.setattr(checker, "_problems", lambda *a, **k: None)
-    for name, value in {"_site": ("", 0.0), "searched": ("", 0.0), "results": [], "last_open": None, "last_command": ("", "")}.items():
+    for name, value in {"_site": ("", 0.0), "searched": ("", 0.0), "weather": ("", 0.0), "results": [], "last_open": None, "last_command": ("", "")}.items():
         monkeypatch.setattr(recent, name, value)

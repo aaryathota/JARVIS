@@ -39,6 +39,7 @@ import instance
 from control import clear_cancel, is_cancelled, request_cancel, shutdown_event
 import job_status
 import tasks
+import voice
 from smart_messages import (
     should_open_notepad, open_notepad_for_dictation, 
     extract_context_from_sentence,
@@ -241,7 +242,7 @@ def signal_handler(sig, frame):
 RUNNING = True
 
 def process_audio(cmd):
-    """Process and execute command immediately - no wake word needed"""
+    """Process and execute command immediately"""
     if not cmd or not cmd.strip():
         return
 
@@ -1054,9 +1055,12 @@ def execute(command):
     if intent == "weather":
         try:
             # Use target location if specified, otherwise use detected location
-            location_for_weather = target if target else CURRENT_LOCATION.get('city', 'Mumbai')
+            before, when = recent.weather
+            going_on = re.match(r"(?:(?:hey|jarvis|ok|okay) )*(?:and|what about|how about)\b", command) and time.monotonic() - when < recent.FRESH
+            location_for_weather = target or (before if going_on else "") or CURRENT_LOCATION.get('city', 'Mumbai')
+            recent.weather = (location_for_weather, time.monotonic())
             print(f"[WEATHER] Checking weather for {location_for_weather}")
-            weather_info = get_weather(location_for_weather)
+            weather_info = get_weather(location_for_weather, days_ahead(command))
             speak_and_ui(weather_info)
             # Fetch weather articles
         except:
@@ -1393,8 +1397,10 @@ def execute(command):
                 speak("Where do you want to go?")
                 return
             place, mode = navigation.split_mode(target)
+            mode = mode or navigation.split_mode(command)[1]
             print(f"[MAPS] Getting directions to {place}")
-            navigation.directions(place, mode=mode, speak=speak_and_ui)
+            start = re.search(r"\bfrom (?!here\b|my (?:current )?location\b)(.+?)(?: to .*| by \w+)?$", command)
+            navigation.directions(place, start[1] if start else "", mode=mode, speak=speak_and_ui)
         except Exception as e:
             print(f"[MAPS ERROR] {type(e).__name__}: {e}")
             speak(f"Could not get directions to {target}")
@@ -1859,9 +1865,9 @@ def run():
             greeting = personalizer.personalize_greeting()
             speak_and_ui(greeting)
         else:
-            speak_and_ui("Hello sir. I am Jarvis, your AI assistant. I've detected your location and I'm ready to help you. Just speak your commands.")
+            speak_and_ui("Hello sir. I am Jarvis, your AI assistant. I've detected your location and I'm ready to help you. Say Jarvis and what you want.")
         print("[STATUS] Listening for commands...")
-        print("[INFO] Just speak - I'll understand and respond immediately")
+        print("[INFO] Start with 'Jarvis'. For 8 seconds after an answer you can go on without it")
         print("[COMMANDS] Email, Reminders, News, Music, Weather, Restaurants, and more!")
         print("="*70 + "\n")
     
@@ -1869,8 +1875,12 @@ def run():
             try:
                 cmd = listen()
                 if cmd and cmd.strip():
+                    if not voice.for_him(cmd):
+                        print("[IGNORED] Say Jarvis first")
+                        continue
                     print(f"→ {cmd}")
                     process_audio(cmd)
+                    voice.attend()
             except KeyboardInterrupt:
                 RUNNING = False
                 break

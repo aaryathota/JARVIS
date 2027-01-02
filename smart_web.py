@@ -55,6 +55,11 @@ def _find(name):
     import deep_research
     wanted = re.sub(r"\W", "", name.lower())
     hosts = [deep_research._site(page["url"]) for page in deep_research._search(name + " official website")]
+    for host in hosts:
+        labels = host.split(".")                      # trucks.acme.com belongs to acme.com
+        for n, label in enumerate(labels[:-1]):
+            if re.sub(r"\W", "", label) == wanted:
+                return "https://" + ".".join(labels[n:])
     plain = {host: re.sub(r"\W", "", host) for host in hosts}
     return next(("https://" + h for fits in (str.startswith, str.__contains__) for h in hosts if fits(plain[h], wanted)), "")
 

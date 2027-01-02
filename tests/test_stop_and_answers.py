@@ -46,8 +46,8 @@ def test_he_hears_you_while_he_talks_and_checks_for_stop_before_you_finish(mic, 
     ("Stop", "", 1), ("Jarvis stop", "", 1), ("okay stop it", "", 1), ("please stop talking", "", 1), ("that's enough", "", 1),
     ("shut down", "shut down", 1), ("Jarvis what's the time", "Jarvis what's the time", 1), ("stop the agents", "stop the agents", 1),
     ("your storage is full", "", 0), ("storage is full from iCloud", "", 0), ("I love you", "", 0), ("thank you", "", 0),
-    ("not bank of games anchor games", "not bank of games anchor games", 1), ("what's the time", "what's the time", 1), ("stop at a charging point", "stop at a charging point", 1),
-    ("play some music", "play some music", 1), ("what about tomorrow", "what about tomorrow", 1), ("why", "why", 1),
+    ("Jarvis not bank of games anchor games", "Jarvis not bank of games anchor games", 1), ("not bank of games anchor games", "", 0), ("Jarvis what's the time", "Jarvis what's the time", 1), ("what's the time", "", 0), ("stop at a charging point", "stop at a charging point", 1),
+    ("Jarvis play some music", "Jarvis play some music", 1), ("play some music", "", 0), ("Jarvis what about tomorrow", "Jarvis what about tomorrow", 1), ("what about tomorrow", "", 0), ("Jarvis why", "Jarvis why", 1), ("why", "", 0),
     ("yeah", "", 0), ("oh okay nice", "", 0), ("full", "", 0), ("", "", 0)])
 def test_words_said_over_him(talking, text, kept, stops):
     assert voice.over_him(text) == kept and len(talking) == stops
@@ -58,7 +58,7 @@ _LONG = ("The weather in Mumbai is warm today, about 31 degrees in the afternoon
 
 
 @pytest.mark.parametrize("text,kept", [
-    ("play music", True), ("what is the time", True), ("what about the news", True), ("tell me about the match", True), ("play some music for me", True),
+    ("Jarvis play music", True), ("Jarvis what is the time", True), ("Jarvis what about the news", True), ("Jarvis tell me about the match", True), ("Jarvis play some music for me", True),
     ("about 31 degrees in the afternoon", False), ("a small chance of rain to light", False), ("chance of rain", False), ("tonight", False)])
 def test_everyday_words_in_a_long_answer_are_not_his_echo(talking, monkeypatch, text, kept):
     monkeypatch.setattr(utils, "saying", _LONG)
@@ -362,3 +362,53 @@ def test_looking_it_up(monkeypatch):
     monkeypatch.setattr(actions, "headlines", lambda w, n: [])
     monkeypatch.setattr(deep_research, "_search", lambda w: [])
     assert deep_research.look_up("gold price") is None
+
+
+@pytest.fixture
+def quiet(monkeypatch):
+    """Nobody has talked for a while; now: the phrase starts at 1000 s"""
+    for name, value in {"began": 1000, "attended": 0, "called": 0, "pressed": False}.items():
+        monkeypatch.setattr(voice, name, value)
+    monkeypatch.setattr(utils, "ended", 0)
+    monkeypatch.setattr(utils, "saying", "Runtime Solutions sells custom software in Mumbai.")
+
+
+def test_he_acts_on_his_name_only(quiet, monkeypatch):
+    for text in ("What is that", "So the solution that they pay", "Thank you", "open youtube"):
+        assert not voice.for_him(text)
+    assert voice.for_him("Jarvis open youtube") and voice.for_him("open youtube jarvis")
+    monkeypatch.setattr(voice, "pressed", True)
+    assert voice.for_him("open youtube")
+
+
+def test_a_follow_up_counts_for_eight_seconds(quiet, monkeypatch):
+    monkeypatch.setattr(voice, "attended", 993)
+    assert voice.for_him("and tomorrow") and not voice.for_him("Thank you") and not voice.for_him("okay bye")
+    monkeypatch.setattr(voice, "attended", 991)
+    assert not voice.for_him("and tomorrow")
+
+
+def test_the_end_of_his_own_sentence_is_not_a_follow_up(quiet, monkeypatch):
+    monkeypatch.setattr(voice, "attended", 999.5)
+    monkeypatch.setattr(utils, "ended", 999.5)
+    assert not voice.for_him("custom software in Mumbai") and voice.for_him("where is their office")
+
+
+def test_his_name_alone_opens_the_conversation(quiet, talking, monkeypatch):
+    assert voice.for_him("Jarvis")
+    monkeypatch.setattr(voice, "began", time.monotonic())
+    assert voice.for_him("open youtube") and voice.over_him("open youtube") == "open youtube"        # also while he says "Yes?"
+
+
+def test_stop_works_without_his_name_while_he_is_busy(brain, quiet):
+    brain._do("stop", spoken=True)
+    assert not [d for k, d in brain.told if k == "own"]
+    utils.SPEAKING = True
+    brain._do("stop everything", spoken=True)
+    utils.SPEAKING = False
+    assert [d["name"] for k, d in brain.told if k == "own"] == ["stop_all"]
+
+
+@pytest.mark.parametrize("heard", ["Jorvis", "Javis", "Jervis", "Jarvish", "Jarvis's"])
+def test_his_name_misheard(heard):
+    assert voice.NAME.search(voice._tidy(heard + " open youtube"))

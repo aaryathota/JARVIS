@@ -182,6 +182,12 @@ class Brain:
         control.clear_cancel()
         text = fix_name(text) if spoken else text
         own = own_command(text)
+        followup = False
+        if spoken and not self._ears and time.monotonic() - getattr(self.voice, "answering", -9) >= 1 and not (own in ("stop", "stop_all", "stop_agent", "stop_short", "agents_home") and (self.busy or self._speaking())):
+            if not self.voice.for_him(text):
+                print(f"[IGNORED] Said without his name: {text}")
+                return
+            followup = not (self.voice.pressed or self.voice.NAME.search(text))
         if own:
             self._log("user", text)
             self.tell("user", {"text": text})
@@ -199,12 +205,18 @@ class Brain:
             self.tell("line", {"text": "Already on that one."})
             return
         file = text[6:] if text.startswith("\0file:") else ""
-        tasks.start(f"Read {os.path.basename(file)}" if file else text, lambda: self._work(text, file, spoken),
+        tasks.start(f"Read {os.path.basename(file)}" if file else text, lambda: self._work(text, file, spoken, followup),
                     "reading" if file else "")
 
-    def _work(self, text, file, spoken):
+    @staticmethod
+    def _speaking():
+        import utils
+        return utils.SPEAKING
+
+    def _work(self, text, file, spoken, followup=False):
         import control
         task, crashed = tasks.current(), False
+        task.followup = followup
         if not spoken:
             self._show_user(task)
         try:
@@ -220,6 +232,8 @@ class Brain:
             traceback.print_exc()
             crashed = True
         task.answered = True
+        if self.voice and not task.ignored:
+            self.voice.attend()
         result = mood.outcome(task.intent, task.replies, crashed, task.cancel.is_set())
         self.tell("done", {"result": result, "ignored": task.ignored, "crashed": crashed, "agent": task.agent})
         if task.replies and not task.ignored and not file and task.intent in ("chat", "", "unknown", "suggestions", "decision"):

@@ -27,6 +27,7 @@ import re
 import threading
 import time
 
+import tasks
 from video_format import normalize as normalize_format
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -44,7 +45,7 @@ INTENTS = {
                 "complex multi-step how-tos, current-events deep dives.",
     "open_website": "User explicitly asks to open / visit / search a website or look something up online.",
     "play_music": "Play a song, artist, playlist or music.",
-    "weather": "Weather or temperature for a place. target = the place ('' for current location).",
+    "weather": "Weather or temperature for a place. target = the place ('' for current location); a follow-up (\"and tomorrow?\") keeps the place from JUST SAID.",
     "news": "Read / show the news. target = topic ('general' if none).",
     "send_email": "Write or send an email.",
     "check_email": "Check the inbox, or any question about the emails they got.",
@@ -71,7 +72,7 @@ INTENTS = {
     "system": "Screenshots, screen recording, system info, backups, processes.",
     "system_stats": "CPU / memory / disk usage stats.",
     "workflow": "Create, list or run workflows / macros.",
-    "events_summary": "Summary of what happened while the user was away.",
+    "events_summary": "Summary of what happened while the user was away. Not about their YouTube channel.",
     "dashboard": "Open or show the JARVIS dashboard.",
     "daily_clips": "Run the daily YouTube Shorts clipping batch across permitted channels.",
     "channel_management": "Add / remove / enable / disable a clipping channel.",
@@ -365,13 +366,15 @@ def route(command):
             return {"intent": "chat", "target": "", "confidence": 1.0, "open_browser": False,
                     "video_format": "", "quick_reply": quick, "source": "fast"}
 
-        context = _recent_context()
+        context, followup = _recent_context(), bool(getattr(tasks.current(), "followup", False))
         with _cache_lock:
-            hit = _cache.get((norm, context))
+            hit = _cache.get((norm, context, followup))
         if hit and time.time() - hit[0] < 120:
             return dict(hit[1], source="cache")
 
         prompt = _build_prompt(command, context)
+        if followup:
+            prompt += "\n(Heard by the microphone without his name: it may be somebody else, a video, or misheard noise. If it isn't clearly a request, question or reply to JARVIS, use \"ignore\".)"
         data = _call_groq(prompt)
         if not data or _unsure(data):
             data = _second_opinion(prompt) or data
@@ -391,8 +394,10 @@ def route(command):
             intent = "chat"
         if intent == "robot" and (data.get("target") not in ROBOT or confidence < SURE):
             intent = "chat"
-        if intent == "ignore" and (confidence < IGNORE_CONFIDENCE or "jarvis" in norm.split()):
+        if intent == "ignore" and (confidence < (.5 if followup else IGNORE_CONFIDENCE) or "jarvis" in norm.split()):
             intent = "chat"
+        elif intent == "chat" and followup and confidence < SURE:
+            intent = "ignore"                         # he stays quiet rather than guess
 
         result = {
             "intent": intent,
@@ -410,7 +415,7 @@ def route(command):
         with _cache_lock:
             if len(_cache) >= _CACHE_MAX:
                 _cache.clear()
-            _cache[norm, context] = (time.time(), result)
+            _cache[norm, context, followup] = (time.time(), result)
         return result
     except Exception as e:
         print(f"[ROUTER] unavailable: {type(e).__name__}: {str(e)[:80]}")

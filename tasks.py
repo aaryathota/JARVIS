@@ -46,6 +46,7 @@ class Task:
         self.began, self.threads = time.time(), 0
         self.replies, self.details = [], []
         self.ignored = self.shown = False
+        self.followup = False                 # said without his name, soon after his answer: it may be for somebody else
         self.quiet = 0                        # until then its words are only shown: you talked over them
 
     @property

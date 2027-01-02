@@ -20,6 +20,9 @@ from PySide6.QtWidgets import QHBoxLayout, QToolButton, QWidget
 
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 FLOATING = Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.NoDropShadowWindowHint
+
+import jarvis_events
+
 user32 = ctypes.WinDLL("user32")                       # our own copy: others declare the same functions differently on windll
 user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
 user32.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
@@ -86,6 +89,12 @@ class Web:
 
 
 # ---------------------------------------------------------------------------------------------------- the character
+def click_through(widget, on):
+    handle = int(widget.winId())
+    style = user32.GetWindowLongPtrW(handle, -20)
+    user32.SetWindowLongPtrW(handle, -20, style | 0x80020 if on else style & ~0x20)
+
+
 class RobotWindow(QWidget):
     """A small see-through window. Clicks land on the robot only; the empty area around him passes them through."""
 
@@ -157,7 +166,7 @@ class RobotWindow(QWidget):
 
     def watch(self, cursor):
         """Called many times a second: who gets the mouse, and is it resting on him?"""
-        over = self._press is not None or (self.isVisible() and self.over_body(cursor))
+        over = self._press is not None or (self.isVisible() and not jarvis_events.hands and self.over_body(cursor))
         if over != (self._through is False):
             handle = int(self.winId())
             style = user32.GetWindowLongPtrW(handle, -20)

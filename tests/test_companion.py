@@ -402,12 +402,14 @@ def test_overheard_talk_is_not_shown_or_saved(brain, memory):
         def process_audio(text):
             brains.jarvis_events.emit("intent", name="ignore" if "dinner" in text else "chat")
     brain.main = Main
-    brain._do("what should we cook for dinner then", spoken=True)
+    brain._do("what should we cook for dinner then", spoken=True)          # no name: he does nothing
+    assert not tasks._running
+    brain._do("jarvis what should we cook for dinner then", spoken=True)
     assert _until(lambda: not tasks._running)
     assert "user" not in [k for k, _ in brain.told] and memory.chat() == []
-    brain._do("how tall is everest", spoken=True)
+    brain._do("jarvis how tall is everest", spoken=True)
     assert _until(lambda: not tasks._running)
-    assert ("user", {"text": "how tall is everest"}) in brain.told and len(memory.chat()) == 1
+    assert ("user", {"text": "jarvis how tall is everest"}) in brain.told and len(memory.chat()) == 1
 
 
 def test_cancel_stops_a_video_job_before_the_next_clip():

@@ -1,6 +1,6 @@
 # JARVIS - AI Desktop Companion
 
-A small 3D robot that lives on your Windows desktop. Talk or type (no wake word) and JARVIS answers or does it: apps and windows,
+A small 3D robot that lives on your Windows desktop. Say "Jarvis" and what you want, or type, and JARVIS answers or does it: apps and windows,
 music, directions, weather, news, email, todos, expenses, alerts, and clipping videos into YouTube Shorts and
 Instagram Reels.
 
@@ -44,13 +44,14 @@ without that, set the environment variable `JARVIS_NO_PLAN=1` first.
   picture in Paint if the topic is visual. Add "in Notepad" or "in Paint" to choose, or say "research what's on my screen".
   Reports stay in `reports/`.
 - He works on your screen while you watch: "search lofi on YouTube" is typed into the real search box, and "minimize Chrome", "put Notepad on the left", "Chrome and Spotify side by side",
-  "draw a cat", "take notes about photosynthesis in Notepad" or "click the Home button" do what they say. Notes are saved in Documents\JARVIS Notes, drawings in Pictures\JARVIS Drawings.
+  "draw a cat", "take notes about photosynthesis in Notepad" or "click the Home button" do what they say. Notes are saved in Documents\JARVIS Notes; drawings only if you say "save it", in Pictures\JARVIS Drawings.
   Say stop or move the mouse and he lets go. Anything that sends, pays, deletes or signs in waits for your typed yes, and he never types in password boxes or terminals.
   For bigger requests the names of your open windows and of the buttons in the front one go to the AI; not those of banking, wallet, password or private windows.
 - "Go to sleep" closes the microphone. Click him or press Ctrl+Alt+J to wake him.
 - If Groq doesn't answer or isn't sure what you meant, Claude is asked.
-- Talk over him whenever you like: he pauses after about half a second, drops the rest and listens. Start short ones with a command, a question word or "Jarvis": other short phrases count as his own echo from the speakers. "Yeah" or "mm-hmm" doesn't interrupt him, and work he
-  has started goes on.
+- He only acts on sentences with his name in them, in the 8 seconds after an answer also without it, and "stop" always works while he talks or works. F8 switches the microphone off and on.
+- Talk over him whenever you like, with his name: he pauses after about half a second, drops the rest and listens. Anything else counts as his own
+  echo or somebody else. Work he has started goes on.
 - "Stop" ends what he is saying or doing, also while he is talking. "Go to sleep" and "wake up" work too.
 - "Shut down" (or "quit") closes all of JARVIS at once, even while a Short is being made. Your PC stays on.
 - He roams: along the bottom of the screen, on top of your window, to the side to see what you're doing. Settings > Movement turns

@@ -209,6 +209,16 @@ class Companion(QObject):
         self.mood.flash("confused", 2.6)
         self.persona("unclear")
 
+    def _on_hands(self, data):
+        """He uses the mouse or keyboard himself: his own windows must not catch the clicks or cover the page"""
+        if data["on"]:
+            self.close_panel()
+            self.robot.glide.stop()
+            self.robot.move(self.home)
+        for window in QApplication.topLevelWidgets():
+            if window is not self.robot and window.windowFlags() & Qt.WindowDoesNotAcceptFocus and not window.windowFlags() & Qt.WindowTransparentForInput:
+                windows.click_through(window, data["on"])
+
     def _on_muted(self, _):
         self._refresh_mic()
 
@@ -417,6 +427,7 @@ class Companion(QObject):
         self.mood.touch()
         if self.ready:
             sys.modules["voice"].MUTED = False
+            sys.modules["voice"].attend()
         self.robot.js("gesture", "stretch")
         if greet:
             self.persona("wake", aloud=True)

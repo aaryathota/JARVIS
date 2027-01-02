@@ -17,7 +17,8 @@ SPEAKING = False                                   # True while sound is coming 
 speaker = None                                     # the task that is talking, if a task is
 VOICE = {"on": True, "id": "", "rate": 220, "volume": 1.0}     # the robot's settings change these
 _hushed = 0                                        # counts the times you said stop
-saying = ""                                        # what he is reading out
+saying = ""                                        # what he is reading out, or read out last
+ended = -99                                        # when he stopped talking
 
 
 def may_speak():
@@ -83,7 +84,7 @@ def speak(text):
     
     def speak_sync():
         """Run speech synchronously in a worker thread"""
-        global SPEAKING, speaker, saying
+        global SPEAKING, speaker, saying, ended
         try:
             with engine_lock:  # Ensure only one speech at a time
                 before_speaking()
@@ -128,7 +129,7 @@ def speak(text):
                     print(f"[SPEAK ERROR] {type(e).__name__}: {e}")
                     sys.stdout.flush()
                 finally:
-                    SPEAKING, speaker = False, None
+                    SPEAKING, speaker, ended = False, None, time.monotonic()
                     jarvis_events.emit("speaking", on=False)
         except Exception as e:
             print(f"[SPEAK LOCK ERROR] {e}")

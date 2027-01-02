@@ -31,6 +31,7 @@ SEARCH = {
 FRESH = 5 * 60                      # seconds a site he opened stays the one you mean
 
 _site = ("", 0.0)                   # the site he opened last, and when
+weather = ("", 0.0)                 # the place whose weather you asked about last, and when
 searched = ("", 0.0)                # what he searched for last, and when
 results = []                        # [(name, address or path)] he showed last
 last_open = None                    # (name, address or path) he opened last

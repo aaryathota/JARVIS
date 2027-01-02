@@ -210,31 +210,61 @@ def hush():
 
 _STOP = re.compile(r"(?:(?:hey|ok|okay|no|please|just|jarvis|can you) )*(?:stop|be quiet|quiet|shut up|enough|that's enough)(?: (?:stop|it|talking|now|please|jarvis|speaking|reading|there))*", re.I)
 _NODDING = re.compile(r"(?:(?:yeah|yes|yep|yup|ya|ok|okay|right|sure|nice|cool|great|good|wow|oh|ah|uh|um|hm+|mm+|huh|haha|i see|got it|alright|really|true|no way|achha|haan) ?)+", re.I)
-# How a short interruption has to start. His echo, half heard, comes out as "I love you" or "thank you".
-_CLEAR = re.compile(r"(?:(?:hey|ok|okay|no|please|and|but|so|now|then|just|also|wait|sorry) )*(?:jarvis|wait|no|not|who|what|when|where|why|how|which|is|are|do|does|did"
-                    r"|can|could|will|would|should|i want|i need|i said|i meant?|open|close|play|pause|resume|next|skip|search|google|find|show|tell|read|check|set|remind|call|send"
-                    r"|write|make|create|start|run|stop|cancel|turn|go|give|take|add|delete|remove|save|switch|use|try|say|repeat|again|continue|explain|translate|mute|volume"
-                    r"|louder|quieter|lock|shut|quit|exit|actually|instead|forget|never ?mind)(?:'\w+|s)?\b", re.I)
 _ORDER = re.compile(r"(?:(?:hey|ok|okay|no|please) )*(?:jarvis|stop|cancel|shut ?down|quit|exit)\b", re.I)
 
 
+NAME = re.compile(r"\bjarvis\b", re.I)
+FOLLOW_UP = 8                                         # seconds after his answer in which you needn't say his name
+_MANNERS = re.compile(r"(?:(?:ok|okay|thank you|thanks|bye|goodbye|good night|so much|very much|a lot|yeah|oh|um|hm+) ?)+", re.I)
+attended = called = -99                               # when he last finished something you asked; when you said just his name
+began = 0                                             # when the newest phrase started
+pressed = False                                       # it was said with the talk key down
+
+
+def attend():
+    """You are talking with each other: a follow-up doesn't need his name"""
+    global attended
+    attended = time.monotonic()
+
+
+def _echo(words, his):
+    """How many of these words are a run of his own? Single ones match by chance."""
+    return sum(m.size for m in SequenceMatcher(None, words, his, False).get_matching_blocks() if m.size >= min(3, len(words)))
+
+
+def _words(text):
+    return re.findall(r"[\w']+", text.lower().replace("’", "'"))
+
+
+def for_him(text):
+    """Does he act on this phrase? It has his name in it, or follows his answer within seconds"""
+    global called
+    words = _words(text)
+    if words and began - utils.ended < 1.5 and _echo(words, _words(utils.saying)) >= .6 * len(words) and len(words) > 2:      # the end of his own sentence, from the speakers
+        return False
+    if pressed or NAME.search(text):
+        if len(words) < 3:
+            called = time.monotonic()
+        return True
+    return began - max(attended, called) < FOLLOW_UP and not _MANNERS.fullmatch(" ".join(words))
+
+
 def over_him(text, saying=None):
-    """What to do with words heard while he was talking: "stop" quiets him, "yeah" and his own echo don't count, a clear
-    command, question or longer sentence is you interrupting: he gives way and listens to that"""
+    """What to do with words heard while he was talking: "stop" quiets him; a sentence with his name in it, or the answer to what he
+    is asking, is you interrupting: he gives way and listens to that. Anything else is his echo or somebody else."""
     global answering
     saying = (saying or utils.saying).replace("’", "'")
     if _STOP.fullmatch(text):
         hush()
         return ""
-    words, his = re.findall(r"[\w']+", text.lower()), re.findall(r"[\w']+", saying.lower())
-    # An echo is a run of his own words; single ones match by chance. A short one must match fully: "play some music for me" may answer his offer.
-    runs = SequenceMatcher(None, words, his, False).get_matching_blocks()
-    same = sum(m.size for m in runs if m.size >= min(3, len(words)))
+    words = _words(text)
+    same = _echo(words, _words(saying))               # a short one must match fully: "play some music for me" may answer his offer
     asked = saying.rstrip().endswith("?")
     if words and not asked and _NODDING.fullmatch(" ".join(words)):
         return ""
-    if not words or same >= (.6 if len(words) > 5 else 1) * len(words) and (len(words) > 2 or not asked and not _ORDER.match(text)) \
-            or len(words) < 6 and not asked and not _CLEAR.match(text):
+    named = NAME.search(text) and not NAME.search(saying)
+    echo = same >= (.6 if len(words) > 5 else 1) * len(words) and (len(words) > 2 or not asked and not _ORDER.match(text))
+    if not words or not named and (echo or not (asked or NAME.search(text) or _ORDER.match(text) or time.monotonic() - called < 4)):
         print(f"[MIC] Not meant for him: {text}")
         _ear.false_alarms += 1
         return ""
@@ -279,7 +309,7 @@ _IMAGINED = re.compile(r"(?:thanks|thank you) for watching.*|(?:please )?(?:like
 def _tidy(text):
     """Whisper writes sentences; commands are matched without punctuation ('at 6.30.' -> 'at 6:30')"""
     text = re.sub(r"\b(at|by|to|till|until|from|for|around|before|after) (1?\d|2[0-3])\.([0-5]\d)\b", r"\1 \2:\3", text.strip(), flags=re.I)
-    text = re.sub(r"\b(?:javis|jarvish|jervis|jarves|jarvi|jarviz)\b", "Jarvis", text, flags=re.I)
+    text = re.sub(r"\b(?:j[aeo]+r?v[iaeo]+[sz]h?|jarvi)\b", "Jarvis", text, flags=re.I)
     text = re.sub(r"[,!?;…\"]+|\.+(?=\s|$)", " ", text.replace("’", "'"))
     return " ".join(text.split())
 
@@ -356,7 +386,8 @@ def listen(push_to_talk=False):
     """One spoken phrase as text ('' if nothing was said). push_to_talk works even while muted."""
     if ask := other_listener():
         return ask()
-    began, patience = time.monotonic(), 10 if push_to_talk else 5
+    global began, pressed
+    waiting, patience = time.monotonic(), 10 if push_to_talk else 5
     if push_to_talk:
         _ear.finish.clear()
         while not _ear.phrases.empty():              # something overheard before the key was pressed
@@ -376,9 +407,10 @@ def listen(push_to_talk=False):
                 if time.monotonic() - said_at > 12:          # left over from before he slept
                     continue
             except queue.Empty:
-                if not _ear.hearing and time.monotonic() - began > patience:
+                if not _ear.hearing and time.monotonic() - waiting > patience:
                     return ""
                 continue
+            began, pressed = said_at - len(sound) / 2 / RATE, push_to_talk
             _ear.until = 0 if push_to_talk else time.monotonic() + 10      # keep hearing while this is understood
             _ear.reading = True
             try:

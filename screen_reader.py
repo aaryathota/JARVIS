@@ -28,7 +28,7 @@ _NOT = re.compile(r"\b(?:lock|record|recording|screen ?shot|full screen|brightne
 
 def wants(command):
     c = re.sub(r"[^\w ]", "", command.lower()).strip()
-    return bool(_ASKS.search(c)) and not _NOT.search(c)
+    return bool(_ASKS.search(c)) and not _NOT.search(c) or bool(re.search(r"\bscreen ?shot and (?:read|explain|describe|summari[sz]e|tell)\b", c))
 
 
 def _title(hwnd):

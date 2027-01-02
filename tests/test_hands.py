@@ -96,14 +96,58 @@ def test_a_note_is_kept_even_if_notepad_did_not_open(monkeypatch, tmp_path):
     assert open(first).read() == "milk" and open(second).read() == "eggs" and first != second
 
 
+def test_drawings_are_saved_only_when_you_ask(screen, monkeypatch):
+    said, saved = [], []
+    monkeypatch.setattr(hands, "draw", lambda what, say: said.append(what))
+    monkeypatch.setattr(hands, "save_drawing", lambda: saved.append(1) or "x.png")
+    monkeypatch.setattr(hands, "drawing", (7, "a cat"))
+    assert hands.handle("draw a cat in paint", said.append) and said == ["a cat", "There you go."] and not saved
+    assert hands.handle("draw a cat and save it", said.append) and said[2] == "a cat" and saved == [1]
+    assert hands.handle("save it", said.append) and hands.handle("save the drawing", said.append) and len(saved) == 3
+    monkeypatch.setattr(hands, "drawing", (99, "a cat"))
+    assert not hands.handle("save it", said.append)                    # something else is in front
+
+
 def test_shapes_stay_on_the_paper():
     assert hands._lines({"line": [[0, 0], [500, -5]]}) == [(0, 0), (100, 0)]
     assert len(hands._lines({"oval": [50, 50, 10, 20]})) == 37 and hands._lines({"line": "x"}) == [] and hands._lines({"line": [[1, 1]]}) == []
 
 
+@pytest.mark.parametrize("seen,stops", [([(0, 0), (0, 0), (100, 0)], False), ([(0, 0), (500, 0), (600, 0), (600, 0)], True)])
+def test_a_slow_pointer_is_not_your_hand(screen, monkeypatch, seen, stops):
+    places = iter(seen + [(100, 0)] * 9)
+    monkeypatch.setattr(hands._Mouse, "where", lambda self: next(places))
+    monkeypatch.setattr(hands.ctypes.windll.user32, "mouse_event", lambda *a: None)
+    mouse = hands._Mouse()
+    if stops:
+        with pytest.raises(hands.LetGo):
+            mouse.go(100, 0, .02)
+    else:
+        mouse.go(100, 0, .01)
+        mouse.go(100, 0, .01)
+
+
+def test_a_window_that_pops_up_is_pushed_back_once(screen, monkeypatch):
+    monkeypatch.setattr(hands, "_in_front", lambda hwnd: False)
+    front = hands._Front(7)
+    front.check()
+    with pytest.raises(hands.LetGo):
+        front.check()
+
+
+def test_his_own_windows_step_aside_while_he_works(monkeypatch):
+    told = []
+    monkeypatch.setattr(hands.jarvis_events, "emit", lambda kind, **data: told.append(data["on"]))
+    monkeypatch.setattr(time, "sleep", lambda s: None)
+    with pytest.raises(hands.LetGo), hands._at_work(), hands._at_work():
+        raise hands.LetGo("x")
+    assert told == [True, False] and not hands.jarvis_events.hands
+
+
 def test_the_right_colour_is_picked():
     tools = {"color 1: black": 1, "dark red": 2, "red": 3, "black": 4}
     assert (hands._colour("red", tools), hands._colour("black", tools), hands._colour("pink", tools), hands._colour(None, tools)) == (3, 4, None, None)
+    assert hands._colour("blue", {"blue-gray": 1, "indigo": 2}) == 2
 
 
 # ---------------------------------------------------------------- typed searches
@@ -170,6 +214,15 @@ def test_claude_is_asked_when_groq_is_unsure_or_away(monkeypatch):
     assert ir.route("weather in pune")["intent"] == "weather" and not asked
 
 
+def test_without_his_name_he_rather_stays_quiet(monkeypatch):
+    task = ir.tasks.Task("x")
+    task.followup = True
+    monkeypatch.setattr(ir.tasks, "current", lambda: task)
+    for groq in ({"intent": "ignore", "confidence": .6}, {"intent": "chat", "confidence": .6}):
+        _router(monkeypatch, groq)
+        assert ir.route("so the solution that they pay")["intent"] == "ignore"
+
+
 def test_robot_orders_in_other_words(monkeypatch):
     _router(monkeypatch, {"intent": "robot", "target": "tag", "confidence": .9})
     assert ir.to_intent_data(ir.route("let's play hide and seek"), "x")["target"] == "tag"
@@ -198,3 +251,57 @@ def test_near_me_drops_a_misheard_start(monkeypatch):
     monkeypatch.setattr(qc.webbrowser, "open", opened.append)
     qc.handle("can you possess me the best asian restaurant near me", said.append)
     assert said == ["Here are best asian restaurant options near you."]
+
+
+def test_storage_and_reading_a_screenshot(monkeypatch):
+    import quick_commands as qc
+    import screen_reader
+    said = []
+    monkeypatch.setattr(qc.system_stats, "get_disk_stats", lambda: {"free_gb": 120.4, "total_gb": 475})
+    assert qc.handle("how much storage is left", said.append) and said == ["120 gigabytes are free, out of 475."]
+    assert screen_reader.wants("take a screenshot and read it") and not screen_reader.wants("take a screenshot")
+
+
+def test_weather_for_another_day(monkeypatch):
+    import types
+
+    import actions
+    days = {"time": ["2027-01-02", "2027-01-03"], "weather_code": [0, 61], "temperature_2m_min": [18, 17.4], "temperature_2m_max": [31, 30.2], "precipitation_probability_max": [0, 20]}
+    answers = iter([{"results": [{"latitude": 1, "longitude": 1, "name": "Pune"}]}, {"current": {}, "daily": days}])
+    monkeypatch.setattr(actions.requests, "get", lambda *a, **k: types.SimpleNamespace(raise_for_status=lambda: None, json=lambda found=next(answers): found))
+    told = actions.get_weather("Pune", 1)
+    assert told.startswith("In Pune tomorrow: 17 to 30 degrees") and "20 percent" in told
+    assert [actions.days_ahead(c) for c in ("weather in pune", "and tomorrow", "the day after tomorrow")] == [0, 1, 2]
+
+
+def test_a_part_of_a_company_is_not_its_website(monkeypatch):
+    import deep_research
+    monkeypatch.setattr(deep_research, "_search", lambda words: [{"url": "https://trucks.acmemotors.com/x", "title": "", "about": ""}])
+    assert smart_web._find("Acme Motors") == "https://acmemotors.com"
+
+
+def test_how_the_channel_is_doing(monkeypatch):
+    import types
+
+    import clip_plan
+    import youtube_uploader
+    monkeypatch.setattr(youtube_uploader, "YouTubeUploader", lambda interactive=True: types.SimpleNamespace(youtube=1))
+    monkeypatch.setattr(clip_plan, "_posts", lambda: [{"video_id": "a", "title": "A"}, {"video_id": "b", "title": "B"}])
+    monkeypatch.setattr(clip_plan, "refresh_stats", lambda youtube: {"a": {"views": 10, "likes": 1}, "b": {"views": 30, "likes": 2}})
+    import quick_commands as qc
+    said = []
+    qc.handle("how is my channel doing", said.append)
+    assert said == ["Your 2 plan Shorts have 40 views and 3 likes in total. The best one is B, with 30 views."]
+
+
+def test_and_tomorrow_keeps_the_place(monkeypatch):
+    import main
+    asked = []
+    monkeypatch.setenv("JARVIS_SILENT", "1")
+    monkeypatch.setattr(main, "get_weather", lambda place, days=0: asked.append((place, days)) or "Sunny.")
+    monkeypatch.setattr(main, "speak_and_ui", lambda *a, **k: None)
+    places = iter(["Pune", "", ""])
+    monkeypatch.setattr(ir, "route", lambda c: {"intent": "weather", "target": next(places), "confidence": .95, "open_browser": False, "video_format": "", "quick_reply": "", "source": "ai"})
+    for c in ("what's the weather in pune", "and what about tomorrow", "what's the weather"):
+        main.execute(c)
+    assert asked[:2] == [("Pune", 0), ("Pune", 1)] and asked[2][0] != "Pune"

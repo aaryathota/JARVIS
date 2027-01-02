@@ -139,6 +139,23 @@ def refresh_stats(youtube) -> dict:
     return stats
 
 
+def channel_line() -> str:
+    """How the plan's Shorts are doing, in a sentence or two, with today's numbers from YouTube"""
+    from youtube_uploader import YouTubeUploader
+    posts = [p for p in _posts() if p["video_id"]]
+    if not posts:
+        return "No Shorts from the plan are uploaded yet."
+    uploader = YouTubeUploader(interactive=False)          # never opens a sign-in page by itself
+    stats = refresh_stats(uploader.youtube) if uploader.youtube else {}
+    if not stats:
+        return "I couldn't get the numbers from YouTube just now."
+    shown = [p for p in posts if p["video_id"] in stats]
+    best = max(shown, key=lambda p: _views(stats, p))
+    views, likes = sum(s["views"] for s in stats.values()), sum(s["likes"] for s in stats.values())
+    return (f"Your {len(shown)} plan Short{'s have' if len(shown) != 1 else ' has'} {views} views and {likes} likes in total."
+            + (f" The best one is {best['title']}, with {_views(stats, best)} views." if len(shown) > 1 and _views(stats, best) else ""))
+
+
 def _views(stats, post) -> int:
     return stats.get(post["video_id"], {}).get("views", 0)
 

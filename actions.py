@@ -1,3 +1,5 @@
+import re
+from datetime import datetime
 import smtplib
 import requests
 import spotipy
@@ -37,8 +39,19 @@ def headlines(topic="", count=4):
     return [{"title": title.rsplit(" - ", 1)[0], "url": url} for title, url in found if title][:count]
 
 
-def get_weather(location=""):
-    """Get real-time weather from Open-Meteo (free, no API key) """
+def days_ahead(command):
+    """"weather tomorrow" -> 1, "on friday" -> the days until then, otherwise 0"""
+    if "day after tomorrow" in command:
+        return 2
+    if "tomorrow" in command:
+        return 1
+    days = "monday tuesday wednesday thursday friday saturday sunday".split()
+    day = next((n for n, name in enumerate(days) if re.search(rf"\b{name}\b", command)), None)
+    return 0 if day is None else (day - datetime.now().weekday()) % 7
+
+
+def get_weather(location="", days=0):
+    """The weather now, or the forecast that many days ahead, from Open-Meteo (free, no API key)"""
     if not location or location == "current":
         from geolocation import get_user_location
         location = get_user_location()["city"]
@@ -57,11 +70,18 @@ def get_weather(location=""):
 
         response = requests.get("https://api.open-meteo.com/v1/forecast", params={
             "latitude": place["latitude"], "longitude": place["longitude"],
-            "current": "temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m"}, timeout=5)
+            "current": "temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m",
+            "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code", "timezone": "auto"}, timeout=5)
         response.raise_for_status()
         now = response.json()["current"]
 
         where = ", ".join(x for x in (place["name"], place.get("country")) if x)
+        if days:
+            ahead = response.json()["daily"]
+            sky, rain = WEATHER_CODES.get(ahead["weather_code"][days]), ahead["precipitation_probability_max"][days]
+            when = "tomorrow" if days == 1 else "on " + datetime.fromisoformat(ahead["time"][days]).strftime("%A")
+            return (f"In {where} {when}: {round(ahead['temperature_2m_min'][days])} to {round(ahead['temperature_2m_max'][days])} degrees Celsius"
+                    f"{' and ' + sky if sky else ''}." + (f" The chance of rain is {rain} percent." if rain is not None else ""))
         condition = WEATHER_CODES.get(now["weather_code"])
         weather_desc = (f"In {where}: It's currently {round(now['temperature_2m'])} degrees Celsius"
                         f"{' and ' + condition if condition else ''}. "

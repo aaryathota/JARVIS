@@ -4,11 +4,12 @@ What JARVIS is doing right now, announced to whoever is interested (the desktop 
     jarvis_events.on(callback)            callback(kind, data) - runs on the thread that announced it
     jarvis_events.emit("intent", name="research")
 
-Kinds: mic(open), level(value), heard(text), say(text), speaking(on), word, intent(name), log(line), muted(on), report(path).
+Kinds: mic(open), level(value), heard(text), say(text), speaking(on), word, intent(name), log(line), muted(on), report(path), hands(on).
 In terminal mode nobody listens and emit() does nothing.
 """
 
 _listeners = []
+hands = False                        # he is using the mouse or keyboard himself
 
 
 def on(callback):
