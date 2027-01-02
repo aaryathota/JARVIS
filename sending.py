@@ -21,6 +21,7 @@ _POLITE = re.compile(r"^(?:(?:hey|hi|ok|okay|jarvis|please|now|and|then|no|so|ca
 _VERB = re.compile(r"^(send|share|forward|e-?mail|mail|whats ?app|message|text|write|compose)\b ?", re.I)
 _BY = re.compile(r"\b(?:(?:on|by|via|through|using|over|in|to|as) )?(?:my |an? |the )?(whats ?app|what'?s app|e-?mail|g?mail)\b(?: (?:message|chat|id|address|app))?", re.I)
 _SAYS = re.compile(r"\b(?:saying|that says|which says|with (?:the |a )?(?:message|text|caption)|telling (?:him|her|them)|and (?:say|tell (?:him|her|them)|write))\b:?(?: that)? (.+)$", re.I)
+_SPOKEN = re.compile(r"(?<=\bto )([\w.+ -]{2,40}?) at (?:the )?(gmail|googlemail|yahoo|outlook|hotmail|icloud)(?: dot |\.| )?com\b", re.I)          # "nina roy at gmail.com"
 _PLACE = re.compile(r"\b(?:from|in|inside|on|under)(?: (?:my|the))? (?:([\w&() -]+?) (?:folder|directory)|(downloads?|downlaods|desktop|documents?|pictures?|videos?)\b(?: folder)?)", re.I)
 _EMPTY = set("my the a an this that file files document doc it one called named name please to of and from in with for message text".split())
 _BYE = re.compile(r"(?:no|nope|none|stop|cancel|never ?mind|forget it|leave it)(?: (?:it|that|thanks))?", re.I)
@@ -107,8 +108,9 @@ def choose(words, folder, say, endings=(), folders=False, purpose="", sure_if_on
     while True:
         hands._check()
         left = [p for p in _candidates(words, folder, endings, folders, everything) if p not in refused]
-        if sure_if_one and len(left) == 1 and not refused:
-            return left[0]
+        exact = [p for p in left if _fits([w for w in _words(words) if w not in _EMPTY], os.path.basename(p)) >= 1]
+        if sure_if_one and not refused and (len(left) == 1 or len(exact) == 1):
+            return (exact or left)[0]
         again = ""
         for path in left[:8]:
             name, where = os.path.splitext(os.path.basename(path)), os.path.basename(os.path.dirname(path))
@@ -140,11 +142,12 @@ def choose(words, folder, say, endings=(), folders=False, purpose="", sure_if_on
 def parse(command):
     """{how, to, words (of the file), folder, text, topic}, or None if nothing is to be sent"""
     c = re.sub(r"\s+", " ", _POLITE.sub("", command.strip())).strip(" .!?")
+    c, heard = _SPOKEN.subn(lambda m: re.sub(r" dot ", ".", m[1]).replace(" ", "") + f"@{m[2]}.com", c)
     verb = _VERB.match(c)
     if not verb:
         return None
     first, rest = re.sub(r"\W| ", "", verb[1].lower()), c[verb.end():]
-    job = {"how": "", "to": "", "words": "", "folder": "", "text": "", "topic": ""}
+    job = {"how": "", "to": "", "words": "", "folder": "", "text": "", "topic": "", "heard": bool(heard)}
     if m := _SAYS.search(rest):
         job["text"], rest = m[1], rest[:m.start()].strip()
     if m := re.search(_ADDRESS, rest):
@@ -223,9 +226,28 @@ def _known(name, address=""):
         return row[0] if row else ""
 
 
+def _as_heard(address, say):
+    """An address you said aloud: the one you used before that sounds like it, or you check its spelling"""
+    from config import EMAIL_SENDER
+    with db.connect() as c:
+        c.execute("CREATE TABLE IF NOT EXISTS contacts (name TEXT PRIMARY KEY, address TEXT NOT NULL)")
+        used = [r[0] for r in c.execute("SELECT DISTINCT address FROM contacts")] + [(EMAIL_SENDER or "").lower()]
+    if near := difflib.get_close_matches(address, [u for u in used if u], 1, .85):
+        return near[0]
+    if sure(f"I heard {address}. Is it spelled right?")[0]:
+        return address
+    say("Then type it.")
+    found = re.search(_ADDRESS, input("The email address"))
+    if not found:
+        raise hands.LetGo("That isn't an email address, so I sent nothing.")
+    return found[0].lower()
+
+
 def _email(job, path, say):
     from actions import send_email_direct
     to = job["to"] if "@" in job["to"] else job["to"] and _known(job["to"])
+    if job["heard"] and to:
+        to = _as_heard(to, say)
     if not to:
         question = f"What is {job['to'].title()}'s email address? Type it" if job["to"] else "Which email address? Type it"
         say(question + ".")                               # never guessed, and never by ear: a stranger could get it
@@ -251,8 +273,7 @@ def _email(job, path, say):
     if problem:
         say(f"It wasn't sent. {problem}")
         return
-    if job["to"] and "@" not in job["to"]:
-        _known(job["to"], to)
+    _known(job["to"] if job["to"] and "@" not in job["to"] else to, to)
     say(f"Sent to {to}.")
 
 

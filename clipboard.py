@@ -17,10 +17,18 @@ def set_text(value):
     pyperclip.copy(value)
 
 
+def _grab():
+    from PIL import ImageGrab
+    try:
+        return ImageGrab.grabclipboard()
+    except OSError:                                   # another program is using it just now
+        return None
+
+
 def image():
     """A copied picture (or copied picture file) as a PIL image, else None"""
-    from PIL import Image, ImageGrab
-    found = ImageGrab.grabclipboard()
+    from PIL import Image
+    found = _grab()
     if isinstance(found, list):                       # files copied in File Explorer
         found = next((f for f in found if f.lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"))), None)
         return Image.open(found) if found else None
@@ -29,7 +37,6 @@ def image():
 
 def file(extensions):
     """The path of a copied file with one of these extensions, or a path copied as text"""
-    from PIL import ImageGrab
-    found = ImageGrab.grabclipboard()
+    found = _grab()
     paths = found if isinstance(found, list) else [text().strip('"')]
     return next((p for p in paths if p.lower().endswith(extensions) and os.path.isfile(p)), None)

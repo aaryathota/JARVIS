@@ -47,9 +47,10 @@ def _norm(name):
 def save(name, how):
     """What is wrong with it, or ''"""
     from companion.brain import own_command
+    import team
     from workflow_manager import workflow_manager
     name = re.sub(r"^(?:my|the|a) | (?:right now|now|please)$", "", _norm(name))
-    if not 2 < len(name) <= 90 or own_command(name) or workflow_manager.find(name) or name.split()[0] in ("stop", "cancel"):
+    if not 2 < len(name) <= 90 or own_command(name) or workflow_manager.find(name) or team.match(name, workflow_manager.workflows)[0] or name.split()[0] in ("stop", "cancel"):
         return "I can't use that name. Try another one."
     if long_memory._SECRET.search(how):
         return "That has a password or a code in it, so I won't keep it."

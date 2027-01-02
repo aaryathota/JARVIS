@@ -30,6 +30,8 @@ import builder
 import designer
 import hands
 import sending
+import images
+import team
 import inbox
 import long_memory
 import office
@@ -536,11 +538,19 @@ def execute(command):
         print(f"[CONTROL] Bare {command} received; shutting down JARVIS")
         force_shutdown()
         return
+    if re.fullmatch(r"(?:hey |hi |ok |okay )?jarvis[.!?]*", command):
+        speak_and_ui("Yes? I'm listening.")
+        return
     if name := learned.find(command):
         learned.run(name, speak_and_ui)
         return
     # before apps and windows: "open Smart Search" is the project he built, and "draw a login screen in Figma" isn't for Paint
-    if sending.handle(original_command, speak_and_ui) or hands.said_app(original_command, speak_and_ui) or builder.handle(original_command, speak_and_ui) or designer.handle(original_command, speak_and_ui):
+    if sending.handle(original_command, speak_and_ui) or images.handle(original_command, speak_and_ui) or hands.said_app(original_command, speak_and_ui) or builder.handle(original_command, speak_and_ui) or designer.handle(original_command, speak_and_ui):
+        return
+    name, topic = team.match(command, workflow_manager.workflows)
+    if name:
+        jarvis_events.emit("intent", name="workflow")
+        team.run(name, topic, speak_and_ui)
         return
     if name := workflow_manager.find(command):
         jarvis_events.emit("intent", name="workflow")

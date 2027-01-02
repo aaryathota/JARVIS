@@ -245,11 +245,28 @@ Your home city and the caption style are in `settings.json`. The old web dashboa
 *Word, Excel and PowerPoint* (they have to be installed):
 - "Write a leave letter in Word for two days", "make a budget sheet in Excel with a pie chart"
 - With a file open: "add a total row in Excel", "make the second paragraph of my Word document shorter". The AI you chose reads that file to do it
+- "Animate the slides and add pictures of the iPhone", "use a push transition on all slides", "zoom in the points on slide 3". These are PowerPoint's own animations; where a picture is from is in the slide's notes.
 - "Make a presentation about solar power with 6 slides", then "add a slide about costs after this one", "make slide 3 shorter", "use darker colours in the presentation",
   "move slide 5 to the start", "add speaker notes to this slide". He makes text, tables and colours, not pictures, charts or animations
 - "Undo that", "save the document as leave letter" (into Documents, JARVIS). He writes while you watch, scrolls to where he is working, never saves until you ask and never runs macros. Google Sheets isn't supported
 
-*Workflows:* "run my morning routine", "start study session", "coding session", "channel check", "client work", "take a break", "wind down".
+*Workflows, done by the whole crew together:* each agent gets a part of its own and they work at the same time: Sage looks things up, Tube finds videos, Scout goes
+through your files or finds pictures, Clipper writes, Penny keeps your list and DJ puts music on. Then Vera checks it and Dash makes the finished file. Without a subject he asks for one.
+
+| Say | You get |
+|---|---|
+| "Run research kit about solar power" | A checked Word report |
+| "Presentation kit about electric cars" | A PowerPoint with pictures and animations |
+| "Study kit for operating systems" | Notes, a quiz with answers, and lessons to watch |
+| "Content day about street food" | Three Short scripts, captions and hashtags |
+| "Client pitch for a bakery" | A website pitch as slides |
+| "Trip plan for Goa" | An itinerary with sights and videos |
+| "Run day start" | Mail, calendar, list, news, and what to do first |
+
+"Give every agent a task" starts the research kit. Nothing is saved, sent or uploaded by itself. You can still make your own: "create a workflow".
+
+*Pictures from Google:* "copy an image of a red car and paste it in Word" (or in PowerPoint, Paint, WhatsApp, or "here"); "show me pictures of Goa". He opens Google Images, opens the
+first good one, copies it and pastes it. If the page can't be used, he fetches one directly. Pictures belong to whoever made them, so check before you publish one.
 Change them or add your own under Tools.
 
 *Understood by AI:*

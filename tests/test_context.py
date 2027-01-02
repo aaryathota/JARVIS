@@ -229,12 +229,13 @@ def test_vera_finds_broken_work(tmp_path):
 def test_ready_made_workflows(monkeypatch, tmp_path):
     monkeypatch.setattr(flows, "WORKFLOWS_FILE", str(tmp_path / "w.json"))
     w = flows.WorkflowManager()
-    for text, name in (("run my morning routine", "morning_routine"), ("start study session", "study_session"), ("Jarvis, time for wind down", "wind_down"),
-                       ("run wind down workflow", "wind_down"), ("how do i start a study session", None), ("run", None), ("take a break", "take_a_break")):
+    assert len(w.workflows) == 7
+    w.create_workflow("gym_time", ["play workout music on youtube"])
+    for text, name in (("run my gym time", "gym_time"), ("Jarvis, time for gym time", "gym_time"), ("run", None), ("run study kit", None)):       # the crew's own start in team.py
         assert w.find(text) == name, text
-    del w.workflows["wind_down"]
+    del w.workflows["trip_plan"]
     w.save_workflows()
-    assert "wind_down" not in flows.WorkflowManager().workflows and "study_session" in flows.WorkflowManager().workflows
+    assert "trip_plan" not in flows.WorkflowManager().workflows and {"gym_time", "study_kit"} <= set(flows.WorkflowManager().workflows)
 
 
 # ---------------------------------------------------------------- everyday helpers

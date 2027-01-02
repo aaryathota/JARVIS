@@ -71,7 +71,7 @@ INTENTS = {
     "entertainment": "Jokes on request, trivia, riddles, games, meditation.",
     "system": "Screenshots, screen recording, system info, backups, processes.",
     "system_stats": "CPU / memory / disk usage stats.",
-    "workflow": "Create, list or run workflows / macros.",
+    "workflow": "Create, list or run workflows / macros, or have all the agents (Scout, DJ, Tube, Sage, Clipper, Penny, Dash, Vera) work together on something.",
     "events_summary": "Summary of what happened while the user was away. Not about their YouTube channel.",
     "dashboard": "Open or show the JARVIS dashboard.",
     "daily_clips": "Run the daily YouTube Shorts clipping batch across permitted channels.",
@@ -87,7 +87,7 @@ INTENTS = {
              "write a note or take notes in Notepad, draw something in Paint, or do several such steps in a row.",
     "agent": "A whole job of several steps that needs real websites, or websites and files together, done for the user from start to finish: compare products or prices and list them, "
              "find flights, hotels, jobs or courses that fit, collect things from sites into Excel, fill in an online form. Not one simple step, and not a plain question.",
-    "office": "Write or change something in Microsoft Word, Excel or PowerPoint: a document, letter, report, spreadsheet, budget, table, formula, chart, presentation or slide.",
+    "office": "Write or change something in Microsoft Word, Excel or PowerPoint: a document, letter, report, spreadsheet, budget, table, formula, chart, presentation or slide, also its pictures, animations and transitions.",
     "design": "Draw or change a design in Figma: a mockup of a website or app screen. Only if Figma, a mockup or a design made there is meant; a website that should work is website_builder. Never if Paint or Word is named: a drawing in Paint is hands, a document in Word is office.",
     "robot": "About JARVIS himself, the little robot on the screen. target = exactly one of: " + ", ".join(ROBOT) + ". tag = a chasing game with him; "
              "play = his agents play together or fight: hide and seek, tag, a race, a dance party, ball, a pyramid, a conga line; "

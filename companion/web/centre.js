@@ -98,8 +98,8 @@ async function tools() {
   const name = h('input', { type: 'text', placeholder: 'Name', 'aria-label': 'Workflow name' }), steps = h('textarea', { rows: 3, placeholder: 'One command per line', 'aria-label': 'Commands, one per line' });
   return page('Tools', 'Press one, or say it in your own words.',
     h('div', { class: 'can' }, Object.entries(CAN).map(([title, commands]) => h('section', {}, h('h3', {}, title), h('div', { class: 'row' }, commands.map((c) => h('button', { class: 'btn', onclick: busy(ask(c)) }, c)))))),
-    part('Workflows', list(flows, (w) => h('li', {}, h('div', {}, h('b', {}, w.name.replaceAll('_', ' ')), h('small', {}, w.commands.join(', then '))),
-      h('button', { class: 'btn', onclick: busy(async () => { await call('run_workflow', { name: w.name }); say('Running it, one step at a time.'); }) }, icon('play'), 'Run'), remove(`Delete workflow ${w.name}`, () => call('delete_workflow', { name: w.name }))), 'No workflows yet.'),
+    part('Workflows', list(flows, (w) => h('li', {}, h('div', {}, h('b', {}, w.name.replaceAll('_', ' ')), h('small', {}, w.commands.join(', '))),
+      h('button', { class: 'btn', onclick: busy(async () => { await call('run_workflow', { name: w.name }); say('On it. If it needs a subject, JARVIS asks you.'); }) }, icon('play'), 'Run'), remove(`Delete workflow ${w.name}`, () => call('delete_workflow', { name: w.name }))), 'No workflows yet.'),
     h('form', { class: 'add', style: 'margin-top:12px;align-items:flex-start', onsubmit: async (e) => { e.preventDefault(); try { await call('save_workflow', { name: name.value, commands: steps.value.split('\n') }); await open(); } catch (err) { say(err.message); } } },
       name, steps, h('button', { class: 'btn main' }, 'Save workflow'))));
 }

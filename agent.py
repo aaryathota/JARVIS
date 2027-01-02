@@ -56,6 +56,7 @@ OWN = {  # name: (what the AI is told, what it needs)
     "ask_files": ("The passages in the user's own documents closest in meaning to a question, with file names", {"question": "the question"}),
     "command": ("Let JARVIS do one everyday thing by himself. Much faster and safer than clicking: open or arrange an app, a site or a window, make or change an Excel sheet, a Word "
                 "document or a PowerPoint presentation (put ALL the data and every value in the sentence), draw in Paint, play music", {"sentence": "the command in plain words"}),
+    "mail": ("What is in the user's own mailbox: what is important, from whom, about what. Always this, never Gmail in the browser", {"question": "the question"}),
     "tell_user": ("Say one short sentence aloud while you go on working. Only for news they'd want now", {"text": "the sentence"}),
     "ask_user": ("Ask the user something only they can know or do (a choice, or signing in themselves in the browser), and wait for the answer", {"question": "the question"}),
 }
@@ -264,6 +265,10 @@ def _mine(rules, name, given, say):
         import my_files
         rules.private = True
         return "\n\n".join(f"{os.path.basename(p)}:\n{t}" for p, t in my_files.closest(text)) or "The user's files haven't been read yet. They can say: learn my files."
+    if name == "mail":
+        import inbox
+        rules.private = True
+        return inbox.answer(text) or "I couldn't reach the mailbox."
     if name == "command":
         return _command(text, rules)
     if name == "tell_user":
@@ -295,7 +300,7 @@ def _command(sentence, rules):
 _DOING = {"WebSearch": ("research", "Searching the web"), "WebFetch": ("research", "Reading a page"), "browser_navigate": ("open_website", "Opening {url}"), "browser_click": ("open_website", "Clicking {element}"),
           "browser_type": ("open_website", "Typing in {element}"), "browser_fill_form": ("open_website", "Filling in the form"), "App": ("hands", "Opening {name}"), "Click": ("hands", "Clicking on your screen"),
           "Type": ("hands", "Typing"), "command": ("hands", "{sentence}"), "read_file": ("reading", "Reading {path}"), "find_files": ("find_file", "Looking for {name}"), "ask_files": ("reading", "Looking in your files"),
-          "recall": ("memory_recall", "Checking what I remember")}
+          "mail": ("check_email", "Looking at your mail"), "recall": ("memory_recall", "Checking what I remember")}
 
 
 def _show(tool, given):

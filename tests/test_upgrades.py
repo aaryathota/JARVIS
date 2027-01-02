@@ -228,7 +228,7 @@ def test_a_taught_phrase_needs_no_name(monkeypatch):
     assert voice.for_him("I wanna chill right now") and not voice.for_him("I wanna chill with my friends at the beach")
 
 
-@pytest.mark.parametrize("name", ["stop", "shut down", "go to sleep", "morning routine", "ab"])
+@pytest.mark.parametrize("name", ["stop", "shut down", "go to sleep", "research kit", "ab"])
 def test_a_skill_cannot_take_over_his_own_commands(name):
     assert learned.save(name, "open chrome") and not learned.skills()
 

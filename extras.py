@@ -10,6 +10,7 @@ import time
 
 import checker
 import clipboard
+import desktop_control as pc
 import jarvis_events
 import long_memory
 import recent
@@ -231,13 +232,20 @@ def _show_it(name, place, endings, folder, say):
     say(f"Opening {os.path.basename(path)}.")
 
 
-def _files(_, low, say):
+def _files(c, low, say):
     if m := re.fullmatch(r"(open|show|find|delete|remove)(?: me)? (?:my |the )?(?:last|latest|newest|most recent|recent) (?:thing i )?downloads?(?:ed)?(?: file)?", low):
         _intent("find_file")
         folder = os.path.join(os.path.expanduser("~"), "Downloads")
         here = [e.path for e in os.scandir(folder) if e.is_file() and not e.name.endswith((".ini", ".crdownload", ".tmp", ".part"))]
         found = sorted(here, key=os.path.getmtime, reverse=True)
     else:
+        import sending
+        named = re.fullmatch(r"(?:open|show|find|locate|where is|search for|look for)(?: me)?(?: my| the| a)? ([\w ()-]+\.(?:html?|css|js|py|pdf|docx?|xlsx?|pptx?|txt|md|csv|json|zip|svg|png|jpe?g|mp[34]))(?: (?:in|from|inside) (?:my |the )?(.+?)(?: folder)?)?",
+                             re.sub(r"^(?:(?:hey|ok|okay|jarvis|please|can you|could you)[, ]+)+", "", c.lower().replace(" dot ", ".")).strip(" ?!."))
+        if named:
+            _intent("find_file")
+            _show_it(named[1], named[2] or "", (), False, say)
+            return True
         if (m := re.fullmatch(r"(?:open|show|find|go to|take me to)(?: me)?(?: my| the)? (.+?) folder(?: (?:in|inside|under|from) (?:my |the )?(.+?)(?: folder)?)?", low)) and m[1] not in ("this", "that", "a", "the", "new", *pc.FOLDERS):
             _intent("find_file")
             _show_it(m[1], m[2] or "", (), True, say)
@@ -248,7 +256,6 @@ def _files(_, low, say):
         if not m or m["name"] in ("this", "that", "a", "the", "new"):
             return False
         _intent("find_file")
-        import sending
         name, place = m["name"], sending._PLACE.search(m["name"] + " folder" if re.search(r" (?:from|in|inside) ", m["name"]) else "")
         _show_it(name[:place.start()] if place else name, place and (place[1] or place[2]) or "", _ENDINGS.get(m["kind"], ()), False, say)
         return True
