@@ -187,7 +187,7 @@ def create_video_clip(input_video, start_time, duration=45, output_path=None, ve
             say(f"[CLIPPER] ✓ Clip created: {output_path} ({size_mb:.1f}MB)")
             return output_path
         else:
-            say(f"[CLIPPER] Error: {result.stderr[:200]}")
+            say(f"[CLIPPER] Error {result.returncode}: {result.stderr[-600:]}")        # the start is only ffmpeg's banner
             return None
     
     except subprocess.TimeoutExpired:

@@ -13,6 +13,10 @@ import tasks
 
 _ANY = re.compile(r"(?:whatever|anything|surprise me|you (?:choose|pick|decide)|i don'?t (?:know|care)|up to you|no idea)\b.*", re.I)
 
+# "I want to go to Goa": the topic is Goa
+_LEAD = re.compile(r"^(?:(?:um+|uh+|well|so|okay|ok|yes|yeah|maybe|jarvis)[, ]+)*(?:(?:i(?:'m| am)?|we(?:'re| are)?|let'?s|it'?s|its|they(?:'re| are)?)(?: (?:want|would like|wanna|need|like|have|plan|think|going|planning|studying|learning|thinking|research))*"
+                   r"(?: (?:to|of|on|about|for))?(?: (?:go|travel|visit|fly|study|learn|research|make one|do))?(?: (?:to|on|about|for))? )?(?:(?:about|on|for|to|an?|the|my) )?", re.I)
+
 
 # ---------------------------------------------------------------- what each agent can do: (topic, results so far) -> what it found
 def _facts(question):
@@ -202,6 +206,7 @@ def run(name, topic, say):
             return False
         if _ANY.fullmatch(topic):
             return run("day_start", "", say)
+        topic = _LEAD.sub("", topic)
     topic, got, started = topic.strip()[:80], {}, []
     jarvis_events.emit("own", name="agents", text="")
     say(f"On it. {len({a for stage in stages for a, *_ in stage})} agents, each with a part of it.")

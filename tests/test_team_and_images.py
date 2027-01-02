@@ -25,6 +25,24 @@ def test_which_workflow(said, name, topic):
     assert team.match(said, team.WORKFLOWS) == (name, topic)
 
 
+@pytest.mark.parametrize("said,topic", [("I want to go to Israel", "Israel"), ("Goa", "Goa"), ("it's about electric cars", "electric cars"), ("I'm studying operating systems", "operating systems"), ("a bakery", "bakery"),
+                                        ("let's go to Italy", "Italy"), ("um, it's a dental clinic", "dental clinic"), ("we are going to Iceland", "Iceland"), ("street food in Mumbai", "street food in Mumbai"), ("item tracking", "item tracking"),
+                                        ("island hopping", "island hopping"), ("topology", "topology")])
+def test_the_topic_without_the_words_around_it(said, topic):
+    assert team._LEAD.sub("", said) == topic
+
+
+def test_a_render_that_failed_once_is_tried_again_with_captions(monkeypatch):
+    import caption_burner
+    import clip_automation
+    import video_clipper
+    asked = []
+    monkeypatch.setattr(clip_automation.time, "sleep", lambda s: None)
+    monkeypatch.setattr(caption_burner, "make_ass", lambda *a, **k: "x.ass")
+    monkeypatch.setattr(video_clipper, "create_video_clip", lambda **k: asked.append(k.get("ass_path")) or (len(asked) > 1 and "clip.mp4" or None))
+    assert clip_automation._render("s.mp4", 30, True, "hook") == "clip.mp4" and asked == ["x.ass", "x.ass"]
+
+
 def test_every_workflow_uses_the_crew():
     assert len(team.WORKFLOWS) == 7
     for name, (about, question, stages) in team.WORKFLOWS.items():

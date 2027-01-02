@@ -246,6 +246,10 @@ def _render(segment, length, is_short, hook_text, captions=True, end_text="", ho
                            hook_fn=hook_fn if is_short else None)
         clip = create_video_clip(input_video=segment, start_time=0, duration=length,
                                  vertical=is_short, ass_path=ass)
+        if not clip:           # the same clip often works a moment later, when the PC was short of memory or the graphics card busy
+            print("[CLIPS] Render failed - trying again in 20 seconds")
+            time.sleep(20)
+            clip = create_video_clip(input_video=segment, start_time=0, duration=length, vertical=is_short, ass_path=ass)
         if not clip and ass:   # captions broke the encode (font/libass issue): render without them
             print("[CLIPS] Render with captions failed - retrying without captions")
             clip = create_video_clip(input_video=segment, start_time=0, duration=length, vertical=is_short)
