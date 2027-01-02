@@ -244,10 +244,12 @@ def test_files_are_found_by_name(tmp_path, monkeypatch, did):
     (tmp_path / "node_modules").mkdir()
     (tmp_path / "node_modules" / "physics.pdf").write_text("x")
     assert [os.path.basename(p) for p in extras.find_files("physics", (".pdf",), [str(tmp_path)])] == ["Physics Notes.pdf"]
-    monkeypatch.setattr(extras, "find_files", lambda *a: [str(tmp_path / "Physics Notes.pdf"), str(tmp_path / "physics lab.docx")])
-    heard = []
-    assert extras.handle("find my physics pdf", heard.append) and "I found 2" in heard[0] and did == []
-    assert say("open the second one") and did == [("file", str(tmp_path / "physics lab.docx"))]
+    import sending
+    monkeypatch.setattr(sending, "_everything", lambda *a: [(str(tmp_path / n), False) for n in ("Physics Notes.pdf", "physics lab.docx", "other.pdf")])
+    heard, asked = [], []
+    monkeypatch.setattr("builtins.input", lambda q: asked.append(q) or ("no" if len(asked) == 1 else "yes"))
+    assert extras.handle("find my physics pdf", heard.append) and asked == [] and did == [("file", str(tmp_path / "Physics Notes.pdf"))]      # only one fits
+    assert extras.handle("find my physics file", heard.append) and len(asked) == 2 and len(did) == 2
     for text in ("find a good restaurant", "find the meaning of life"):
         assert not extras._files("", text, heard.append), text
 

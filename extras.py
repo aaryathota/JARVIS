@@ -217,20 +217,41 @@ def _recycle(path):
     shell.SHFileOperation((0, 3, path, None, 0x40 | 0x10 | 0x4 | 0x400))          # delete, but undoable and without Windows' own questions
 
 
+def _show_it(name, place, endings, folder, say):
+    """Open the file or folder you mean; if it could be several, ask about one after the other"""
+    import hands
+    import sending
+    try:
+        path = sending.choose(name, place, say, endings, folder, sure_if_one=True)
+    except hands.LetGo as e:
+        if str(e):
+            say(str(e))
+        return
+    recent.show(os.path.basename(path), path)
+    say(f"Opening {os.path.basename(path)}.")
+
+
 def _files(_, low, say):
     if m := re.fullmatch(r"(open|show|find|delete|remove)(?: me)? (?:my |the )?(?:last|latest|newest|most recent|recent) (?:thing i )?downloads?(?:ed)?(?: file)?", low):
         _intent("find_file")
         folder = os.path.join(os.path.expanduser("~"), "Downloads")
         here = [e.path for e in os.scandir(folder) if e.is_file() and not e.name.endswith((".ini", ".crdownload", ".tmp", ".part"))]
-        found, opens = sorted(here, key=os.path.getmtime, reverse=True), True
+        found = sorted(here, key=os.path.getmtime, reverse=True)
     else:
+        if (m := re.fullmatch(r"(?:open|show|find|go to|take me to)(?: me)?(?: my| the)? (.+?) folder(?: (?:in|inside|under|from) (?:my |the )?(.+?)(?: folder)?)?", low)) and m[1] not in ("this", "that", "a", "the", "new", *pc.FOLDERS):
+            _intent("find_file")
+            _show_it(m[1], m[2] or "", (), True, say)
+            return True
         m = (re.fullmatch(rf"(open|find|locate|where is|wheres|search for|look for)(?: me)?(?: my| the| a)? (?P<kind>{_KIND})s? (?:called |named |about )?(?P<name>.+)", low)
              or re.fullmatch(rf"(open|find|locate|where is|wheres|search for|look for)(?: me)?(?: my| the| a)? (?P<name>.+?) (?P<kind>{_KIND})s?", low)
              or re.fullmatch(r"(open|find|locate|where is|wheres|search for|look for)(?: me)? my (?P<name>resume|cv|(?:.+ )?assignment|(?:.+ )?notes)(?P<kind>)", low))
         if not m or m["name"] in ("this", "that", "a", "the", "new"):
             return False
         _intent("find_file")
-        found, opens = find_files(m["name"], _ENDINGS.get(m["kind"], ())), m[1] == "open"
+        import sending
+        name, place = m["name"], sending._PLACE.search(m["name"] + " folder" if re.search(r" (?:from|in|inside) ", m["name"]) else "")
+        _show_it(name[:place.start()] if place else name, place and (place[1] or place[2]) or "", _ENDINGS.get(m["kind"], ()), False, say)
+        return True
     if not found:
         say("I couldn't find that in your Desktop, Documents or Downloads.")
         return True
@@ -244,13 +265,8 @@ def _files(_, low, say):
         else:
             say("Okay, I left it.")
         return True
-    recent.results[:] = [(os.path.basename(p), p) for p in found[:3]]
-    if opens:
-        recent.show(os.path.basename(found[0]), found[0])
-        say(f"Opening {os.path.basename(found[0])}.")
-    else:
-        say(f"I found {len(found)}. " + " ".join(f"{n}: {os.path.basename(p)}, in {os.path.basename(os.path.dirname(p))}." for n, p in enumerate(found[:3], 1))
-            + " Say open the first one.")
+    recent.show(os.path.basename(found[0]), found[0])
+    say(f"Opening {os.path.basename(found[0])}.")
     return True
 
 

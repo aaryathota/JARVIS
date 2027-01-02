@@ -1,3 +1,4 @@
+import os
 import re
 from datetime import datetime
 import smtplib
@@ -5,6 +6,7 @@ import requests
 import spotipy
 from spotipy.oauth2 import SpotifyOAuth
 
+from email.mime.application import MIMEApplication
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from config import (
@@ -96,26 +98,37 @@ def get_weather(location="", days=0):
 # -----------------------
 # EMAIL
 # -----------------------
-def send_email_direct(to_email, subject, body):
-    """Send email directly - no user input needed"""
+def send_email_direct(to_email, subject, body, path=""):
+    """Sends it, with a file if there is one. Returns what went wrong, in words, or ''."""
     try:
         msg = MIMEMultipart()
         msg["From"] = EMAIL_SENDER
         msg["To"] = to_email
         msg["Subject"] = subject
         msg.attach(MIMEText(body, "plain"))
+        if path:
+            if os.path.getsize(path) > 18_000_000:            # Gmail takes 25 MB, and sending makes a file a third bigger
+                return "The file is too big for an email. Gmail takes about 18 megabytes."
+            with open(path, "rb") as f:
+                part = MIMEApplication(f.read())
+            part.add_header("Content-Disposition", "attachment", filename=os.path.basename(path))
+            msg.attach(part)
         
         # Use Gmail SMTP
-        server = smtplib.SMTP_SSL("smtp.gmail.com", 465)
+        server = smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=60)
         server.login(EMAIL_SENDER, EMAIL_PASSWORD)
         server.send_message(msg)
         server.quit()
         
-        print(f"[EMAIL] Sent to {to_email}")
-        return True
+        print("[EMAIL] Sent")
+        return ""
+    except smtplib.SMTPAuthenticationError:
+        return "Gmail refused the password in your settings. It needs an app password."
+    except smtplib.SMTPRecipientsRefused:
+        return "Gmail says that address doesn't work."
     except Exception as e:
-        print(f"[EMAIL ERROR] {str(e)[:100]}")
-        return False
+        print(f"[EMAIL ERROR] {type(e).__name__}: {str(e)[:100]}")
+        return "I couldn't reach Gmail. Check your internet connection." if isinstance(e, OSError) else f"Gmail said: {type(e).__name__}."
 
 
 # -----------------------

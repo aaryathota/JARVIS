@@ -304,7 +304,8 @@ def over_him(text, saying=None):
     named = NAME.search(text) and not NAME.search(saying)
     echo = same >= (.6 if len(words) > 5 else 1) * len(words) and (len(words) > 2 or not asked and not _ORDER.match(text))
     if not words or not named and (echo or not (asked or NAME.search(text) or _ORDER.match(text) or time.monotonic() - called < 4)):
-        print(f"[MIC] Not meant for him: {text}")
+        if text:
+            print(f"[MIC] Not meant for him: {text}")
         _ear.false_alarms += 1
         return ""
     _ear.false_alarms = 0
@@ -387,6 +388,10 @@ def _tidy(text):
     text = re.sub(r"^(?:v[ai]v[iu]+s|varvis|garvis|charvis|harvis|jarvius)\b", "Jarvis", text, flags=re.I)
     text = re.sub(r"^(?:Travis|Davis)(?=,? (?:can|could|open|close|click|draw|make|play|what|search|write|add|minimi[sz]e|maximi[sz]e)\b)", "Jarvis", text, flags=re.I)
     text = re.sub(r"^((?:hey )?Jarvis,? )(open|clos|maximi[sz]|minimi[sz])ed\b", lambda m: m[1] + m[2] + ("" if m[2].lower() == "open" else "e"), text, flags=re.I)      # "Jarvis, open the"
+    text = re.sub(r"^(Jarvis,? )mix (?=(?:scout|dj|tube|sage|clipper|penny|dash|vera)\b)", r"\1make ", text, flags=re.I)
+    text = re.sub(r"^(Jarvis,? )(?:reese|rees|raise|reece)[.!]?$", r"\1race", text, flags=re.I)
+    text = re.sub(r"^(Jarvis,? )(?:plea|please|played|spree) (?=tag\b|hide\b)", r"\1play ", text, flags=re.I)
+    text = re.sub(r"^(Jarvis,? make) up (?=(?:a )?pyramid)", r"\1 ", text, flags=re.I)
     text = _claude(text)
     text = re.sub(r"\bcloud(?= (?:app|code|desktop)\b)", "Claude", text, flags=re.I)
     text = re.sub(r"\bClaude (?:gore|core|cold|kode|coat)\b", "Claude Code", text, flags=re.I)

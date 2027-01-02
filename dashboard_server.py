@@ -4,6 +4,7 @@ Dashboard Server - Web UI for JARVIS Assistant
 
 from flask import Flask, render_template, jsonify, request, redirect, send_from_directory
 from local_security import protect
+import logging
 import threading
 import os
 
@@ -37,6 +38,7 @@ class DashboardServer:
     def _run_server(self):
         """Run Flask server"""
         try:
+            logging.getLogger("werkzeug").setLevel(logging.ERROR)      # its "development server" warning isn't an error: this page is for this PC only
             app.run(host='localhost', port=self.port, debug=False, use_reloader=False)
         except Exception as e:
             print(f"[DASHBOARD ERROR] {e}")

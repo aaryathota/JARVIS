@@ -107,6 +107,7 @@ class Companion(QObject):
         self.crew = Crew(self.robot, self._still)
         self.crew.talk.connect(self._agent_clicked)
         self.crew.host = Host(self)
+        self.brain.playing = lambda: bool(self.crew.game)
         self.crew.playful = lambda: (self.settings["movement"] == "playful" and not self.focusing and not self.hushed and self.mood.state() in ("idle", "sleepy")
                                      and not self.hidden_for_full_screen)
         self.robot.set_size(self.settings["size"])

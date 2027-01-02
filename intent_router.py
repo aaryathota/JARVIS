@@ -67,7 +67,7 @@ INTENTS = {
     "developer": "Developer tools: debug, format or explain code, git, API tests.",
     "aiml": "Sentiment analysis, translation, spam check, image recognition (what is in this picture / on my screen).",
     "media": "Download / convert media, QR codes.",
-    "communication": "SMS, WhatsApp, calls, social posts.",
+    "communication": "Sending words or a file by WhatsApp; SMS, calls, social posts.",
     "entertainment": "Jokes on request, trivia, riddles, games, meditation.",
     "system": "Screenshots, screen recording, system info, backups, processes.",
     "system_stats": "CPU / memory / disk usage stats.",

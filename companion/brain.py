@@ -33,7 +33,7 @@ _OWN = [                                                     # commands about th
     (rf"(?:stop|cancel|dismiss|recall|hide|close|put away|send(?: away| home| back)?|tell|get rid of) {_CREW}(?: to)?(?: (?:go|come))?(?: home| back| away)?(?: now)?"
      rf"|{_CREW}[, ]+(?:stop|(?:go|come)(?: back)? home|go away|go back|you can go)(?: now)?|(?:send|tell) them(?: to)?(?: go)? (?:home|back|away)", "agents_home"),
     (rf"(?:stop|cancel) (?:the )?(?:{_NAMES})(?: agent)?", "stop_agent"),
-    (r"(?:(?:you (?:can|should|may)|(?:it'?s )?time to|i want you to) )?(?:(?:go|get)(?: back)?(?: to)? (?:sleep|bed)|(?:take|have) a (?:nap|rest|break)|sleep|nap|rest|get some (?:sleep|rest))(?: for (?:now|a (?:bit|while)))?", "sleep"),
+    (r"(?:(?:you (?:can|should|may)|(?:it'?s )?time to|i want you to|let'?s) )?(?:(?:go|get)(?: back)?(?: to)? (?:sleep|bed)|(?:take|have) a (?:nap|rest|break)|sleep|nap|rest|get some (?:sleep|rest))(?: for (?:now|a (?:bit|while)))?", "sleep"),
     (r"wake up", "wake"),
     (r"(?:do not disturb|be silent|quiet mode)(?: on)?|don'?t disturb me", "quiet"),
     (r"(?:do not disturb|quiet mode) off|you can talk(?: again)?", "unquiet"),
@@ -46,7 +46,7 @@ _OWN = [                                                     # commands about th
     (rf"(?:what (?:are|is) (?:you|{_CREW}) (?:doing|working on|up to)|what'?s running)(?: (?:right )?now)?", "status"),
     (r"(?:speak|talk)(?: out)?(?: loud| aloud)?(?: (?:to|with) me)?(?: again)?|say (?:it|something)(?: out)? (?:loud|aloud)|why (?:are|aren'?t) you (?:not )?(?:talking|speaking|so quiet|quiet|silent)(?: to me)?|unmute yourself", "aloud"),
     (r"(?:are you (?:feeling )?(?:playful|bored|happy|sad|lonely|tired|okay|ok|angry)|how (?:are|do) you feel(?:ing)?|what'?s your mood)(?: (?:today|right now|now))?", "feeling"),
-    (r"(?:stop|end) (?:the |this |that |your )?(?:game|games|fight|fighting|race|racing|dancing|party)|break it up|game over|no (?:more )?fighting", "game_over"),
+    (r"(?:ok(?:ay)? )?stop (?:guys|everyone|everybody|agents|it guys)(?: (?:back to work|now))*|(?:ok(?:ay)? )?(?:everyone |guys )?back to work(?: guys)?|(?:stop|end) (?:the |this |that |your )?(?:game|games|fight|fighting|race|racing|dancing|party)|break it up|game over|no (?:more )?fighting", "game_over"),
     (rf"(?:{_LET},? )?(?:{games.PLAY})", "play"),
     (r"come (?:here|to me|over here)", "come"),
     (r"(?:go|walk|roam|run|wander) around(?: (?:my|the) (?:screen|laptop|desktop))?|explore", "roam"),
@@ -66,6 +66,34 @@ def own_command(text):
     return next((name for pattern, name in _OWN if re.fullmatch(_POLITE + f"(?:{pattern})(?: (?:please|now|jarvis|buddy|bro))*", text)), None)
 
 
+_YES = re.compile(r"(?:(?:yes|yeah|yep|yup|ya|sure|ok|okay|correct|right|exactly|absolutely|go ahead|do it|confirm|send(?: it| that| this)?|(?:that'?s|this is|it'?s|thats|its)(?: the)? (?:it|one|right|correct)|(?:this|that) one|please|jarvis|now|the one)\b ?)+", re.I)
+
+
+def yes_or_no(text):
+    """What you said to a yes/no question: "yes", "no" with what follows it, or "" for anything else, such as the TV"""
+    text = re.sub(r"^(?:(?:hey |ok )?jarvis|um+|uh+|well)\b ?", "", re.sub(r"[^\w' ]", "", text).strip(), flags=re.I)
+    if _YES.fullmatch(text) and not re.fullmatch(r"(?:please|jarvis|now|the one)(?: .*)?", text, re.I):
+        return "yes"
+    m = re.match(r"(?:no|nope|nah|not (?:that|this)(?: one)?|wrong(?: one)?|next(?: one)?|(?:the |an)other(?: one)?)\b ?", text, re.I)
+    return f"no {text[m.end():]}".strip() if m else ""
+
+
+class _YesNo:
+    """Ears for a yes/no question: only a clear answer, in your own voice, gets through"""
+
+    def __init__(self, answers, voice, tell):
+        self.answers, self.voice, self.tell = answers, voice, tell
+
+    def put(self, text):
+        said = yes_or_no(text)
+        if said == "yes" and self.voice.by_you is False and not self.voice.pressed:
+            self.tell("line", {"text": "That didn't sound like you. Say yes again, or press Yes."})
+        elif said:
+            self.answers.put(said)
+        else:
+            self.tell("line", {"text": "Say yes or no, or press the button."})
+
+
 class Brain:
     def __init__(self, tell):
         self.tell = tell
@@ -76,6 +104,7 @@ class Brain:
         self.talk = threading.Event()               # the push-to-talk key was pressed
         self._floor = threading.Lock()              # one question at a time
         self._answers = None                        # where a typed answer goes while a question is in the panel
+        self.playing = lambda: False                # are the agents in a game?
         self._ears = None                           # where the next phrase goes while a command asked something aloud
         self._heard = None
         jarvis_events.on(self._event)
@@ -187,7 +216,7 @@ class Brain:
         text = tasks.fix_agents(fix_name(text)) if spoken else text
         own = own_command(text)
         followup = False
-        if spoken and not self._ears and time.monotonic() - getattr(self.voice, "answering", -9) >= 1 and not (own in ("stop", "stop_all", "stop_agent", "stop_short", "agents_home") and (self.busy or self._speaking())):
+        if spoken and not self._ears and time.monotonic() - getattr(self.voice, "answering", -9) >= 1 and not (own in ("stop", "stop_all", "stop_agent", "stop_short", "agents_home", "game_over") and (self.busy or self._speaking() or self.playing())):
             if not self.voice.for_him(text):
                 print(f"[IGNORED] Said without his name: {text}")
                 if self.voice.clear_order(text):
@@ -330,8 +359,8 @@ class Brain:
             self._floor.release()
 
     def ask(self, prompt=""):
-        """Replaces input(): the question appears in the panel, with what was printed before it. Only typed answers
-        count, so something overheard can never confirm sending an email. Cancel, or no answer, stops the command."""
+        """Replaces input(): the question appears in the panel, with what was printed before it. A yes/no question is also asked
+        aloud, and a clear spoken yes or no counts; anything else has to be typed. Cancel, or no answer, stops the command."""
         import control
         self._take_floor()
         task = self._asker
@@ -342,9 +371,13 @@ class Brain:
         self._answers = queue.Queue()
         self.tell("question", {"text": question, "details": "\n".join(list(dict.fromkeys(details))[-24:])})
         try:
+            aloud = re.sub(r"\s*\(?yes/no\)?", "", question)
+            if aloud != question and self.voice:
+                self._ears = _YesNo(self._answers, self.voice, self.tell)
+                self.main.speak(aloud)
             answer = self._wait(self._answers, 240)
         finally:
-            self._answers = None
+            self._answers = self._ears = None
             self._floor.release()
             self.tell("answered", {})
         if answer is None:

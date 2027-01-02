@@ -29,6 +29,7 @@ import agent
 import builder
 import designer
 import hands
+import sending
 import inbox
 import long_memory
 import office
@@ -517,107 +518,6 @@ def smart_handle_reminder(command):
         speak_and_ui(reply)
 
 # -----------------------
-# AI-POWERED EMAIL SYSTEM  
-# -----------------------
-def send_email_ai(command):
-    """AI-powered email sending - extract recipient and compose via AI with tone customization"""
-    
-    try:
-        speak("Send email - understood. I need a few details")
-        print("[EMAIL] Starting email flow")
-        
-        # Step 1: Ask for recipient
-        speak("Who should I send this to? Type their email address or name")
-        print("[EMAIL] Waiting for recipient (TYPE in console)...")
-        recipient_input = input("→ Recipient email: ").strip()
-        
-        if not recipient_input:
-            speak("No recipient provided. Email cancelled")
-            print("[EMAIL] No recipient - cancelled")
-            return
-        
-        # Step 2: Use AI to extract and validate email
-        # Never guess an address (a name -> name@gmail.com could email a stranger)
-        found = re.search(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", recipient_input)
-        recipient_email = found.group(0) if found else ""
-        print(f"[EMAIL] Recipient: {recipient_email or '(none)'}")
-        
-        if not recipient_email:
-            speak(f"Invalid email. I understood {recipient_email}. Type the email again with the full address")
-            print("[EMAIL] Invalid email format - cancelled")
-            return
-        
-        speak(f"Sending to {recipient_email}. What should I write? Type the content. You can specify the tone like professional, casual, friendly, formal, etc")
-        print("[EMAIL] Waiting for email description (TYPE in console)...")
-        
-        # Step 3: Get email description from user with tone
-        description = input("→ Email content and tone: ").strip()
-        print(f"[EMAIL] Received: {description}")
-        
-        if not description:
-            speak("No description provided. Email cancelled")
-            print("[EMAIL] No description - cancelled")
-            return
-        
-        print("[EMAIL] Composing email with AI...")
-        
-        # Step 4: Use AI to compose an intelligent email with custom tone
-        compose_prompt = f"""Compose an email based on this request:
-Request: {description}
-
-IMPORTANT:
-- Write a clear, well-structured email (3-5 sentences)
-- Include the tone mentioned (if specified, like professional, casual, friendly, formal)
-- Make it effective and personable
-- Subject should be concise and relevant
-
-Format:
-SUBJECT: [write subject here]
-[write email body here]"""
-        
-        email_content = ask_ai_text(compose_prompt).strip()
-        print(f"[EMAIL] AI composed email:\n{email_content}")
-        
-        # Parse subject and body
-        if "SUBJECT:" in email_content:
-            subject = email_content.split("SUBJECT:")[1].split("\n")[0].strip()
-            body = email_content.split("SUBJECT:")[1].split("\n", 1)[1].strip() if "\n" in email_content.split("SUBJECT:")[1] else description
-        else:
-            subject = "Message from Jarvis"
-            body = email_content
-        
-        print(f"[EMAIL] Subject: {subject}")
-        print(f"[EMAIL] Body: {body}")
-        
-        # Skip read-back of email content - just confirm sending
-        speak(f"Email is ready to send to {recipient_email}. Type yes to confirm and send")
-        print("[EMAIL] Waiting for confirmation (TYPE yes/no)...")
-        
-        # Step 5: Ask for confirmation
-        confirmation = input("→ Send this email? (yes/no): ").strip().lower()
-        print(f"[EMAIL] Confirmation: {confirmation}")
-        
-        if confirmation in {"y", "yes", "send", "yes send", "send it"}:
-            print("[EMAIL] Sending email...")
-            success = send_email_direct(recipient_email, subject, body)
-            if success:
-                speak(f"Email sent successfully to {recipient_email}")
-                print("[EMAIL] SUCCESS - Email sent")
-            else:
-                speak("Failed to send email. Please check your email credentials")
-                print("[EMAIL] FAILED - Send error")
-        else:
-            speak("Email cancelled")
-            print("[EMAIL] Cancelled by user")
-            
-    except Exception as e:
-        print(f"[EMAIL ERROR] {type(e).__name__}: {str(e)}")
-        import traceback
-        traceback.print_exc()
-        speak(f"Error: {str(e)[:50]}")
-
-
-# -----------------------
 # MAIN EXECUTION (AI BRAIN)
 # -----------------------
 _DOING = r"(?:search|open|launch|play|send|start|clos|creat|sett|look|add|mak|writ)"
@@ -640,7 +540,7 @@ def execute(command):
         learned.run(name, speak_and_ui)
         return
     # before apps and windows: "open Smart Search" is the project he built, and "draw a login screen in Figma" isn't for Paint
-    if hands.said_app(original_command, speak_and_ui) or builder.handle(original_command, speak_and_ui) or designer.handle(original_command, speak_and_ui):
+    if sending.handle(original_command, speak_and_ui) or hands.said_app(original_command, speak_and_ui) or builder.handle(original_command, speak_and_ui) or designer.handle(original_command, speak_and_ui):
         return
     if name := workflow_manager.find(command):
         jarvis_events.emit("intent", name="workflow")
@@ -1178,7 +1078,7 @@ def execute(command):
     # -----------------------
     if intent == "send_email":
         print("[EXECUTE→EMAIL] Routing to email handler")
-        send_email_ai(command)
+        sending.handle(_route.now.get("target") or "", speak_and_ui) or sending.handle("send an email", speak_and_ui)      # he asks for the rest
         return
     
     # -----------------------
@@ -1627,11 +1527,11 @@ def execute(command):
     if intent == "communication":
         try:
             print("[COMMUNICATION] Processing communication command")
-            if "whatsapp" in command or "message" in command:
-                # Opens WhatsApp with the text filled in; you pick the person and press send.
-                said = re.search(r"\b(?:saying|that says)\s+(.+)", command) or re.search(r"\bmessage\s+(.+)", command)
-                os.startfile("whatsapp://send?text=" + quote(said.group(1) if said else ""))
-                response = "WhatsApp is open. Pick who to send it to."
+            if sending.handle(_route.now.get("target") or "", speak_and_ui) or sending.handle(command, speak_and_ui):
+                return
+            if "whatsapp" in command:
+                desktop_control.open_things("whatsapp")
+                response = "WhatsApp is open. To send something, say: send my resume to, and the name, on WhatsApp."
             else:
                 response = "I can't make calls, send SMS or post to social media from this PC. I can open WhatsApp for you."
             speak_and_ui(response)

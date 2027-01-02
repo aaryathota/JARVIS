@@ -77,6 +77,23 @@ def _typed():
         return None
 
 
+def _inside(hwnd):
+    """WhatsApp and its like are a web page in a frame, and the frame lists the page 80 times over: 10 seconds a look instead of a
+    twentieth of one. So: the page itself, where there is one."""
+    found, name = [], ctypes.create_unicode_buffer(80)
+    ctypes.windll.user32.GetClassNameW(ctypes.c_void_p(hwnd), name, 80)
+    if not name.value.startswith("WinUIDesktop"):
+        return hwnd
+
+    def look(child, _):
+        ctypes.windll.user32.GetClassNameW(ctypes.c_void_p(child), name, 80)
+        if name.value.startswith("Chrome_WidgetWin"):
+            found.append(child)
+        return True
+    ctypes.windll.user32.EnumChildWindows(ctypes.c_void_p(hwnd), ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)(look), None)
+    return found[0] if found else hwnd
+
+
 def _controls(hwnd, again=True):
     """[(name, kind, x, y)] of what can be clicked or typed in in that window"""
     try:
@@ -84,7 +101,7 @@ def _controls(hwnd, again=True):
         ask = api.CreateCacheRequest()
         for what in (30005, 30003, 30001, 30022, 30010):           # name, kind, rectangle, off the screen, enabled
             ask.AddProperty(what)
-        every = api.ElementFromHandle(hwnd).FindAllBuildCache(U.TreeScope_Descendants, api.CreateTrueCondition(), ask)
+        every = api.ElementFromHandle(_inside(hwnd)).FindAllBuildCache(U.TreeScope_Descendants, api.CreateTrueCondition(), ask)
         found = []
         for n in range(min(every.Length, 4000)):
             e = every.GetElement(n)

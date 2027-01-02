@@ -314,21 +314,34 @@ def _command(brain, work, text="do it", intent=""):
     return tasks.start(text, run, intent), result
 
 
-def test_questions_take_only_the_typed_answer(brain):
+def test_questions_take_only_a_clear_answer(brain):
     voice.typed.put("an earlier command")
+    asked = []
+    brain.main = type("Main", (), {"speak": staticmethod(asked.append)})
 
     def work():
         tasks.current().details = ["[EMAIL] Subject: x", "SUBJECT: Hello", "Hi Ravi,", "====="]
         return brain.ask("→ Send this email? (yes/no): ")
     _, result = _command(brain, work)
-    assert _until(lambda: brain.asking)
-    brain._do("yes", spoken=True)                               # overheard: never an answer
+    assert _until(lambda: asked) and asked == ["Send this email?"]
+    brain._do("yes the train is late", spoken=True)             # overheard: never an answer
+    time.sleep(.1)
     assert result == []
-    brain.send("yes")
+    brain._do("Yes, send it.", spoken=True)
     assert _until(lambda: result) and result == ["yes"]
+    assert not brain._ears and not brain.asking
     data = next(d for k, d in brain.told if k == "question")
     assert (data["text"], data["details"]) == ("Send this email? (yes/no)", "SUBJECT: Hello\nHi Ravi,")
     assert voice.typed.get_nowait() == "an earlier command"
+
+
+def test_other_questions_take_only_typed_answers(brain):
+    _, result = _command(brain, lambda: brain.ask("Which email address?"))
+    assert _until(lambda: brain.asking)
+    brain._do("Jarvis someone at example dot com", spoken=True)
+    assert result == [] and brain.asking
+    brain.send("someone@example.com")
+    assert _until(lambda: result) and result == ["someone@example.com"]
 
 
 def test_cancelling_a_question_stops_the_command(brain):

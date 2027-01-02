@@ -255,7 +255,11 @@ Change them or add your own under Tools.
   subjects of your newest 40 emails go to the AI, never the text of an email
 - "Which email account are you using?", "What accounts are you connected to?"
 - "What's the gold price today?": things the AI can't know by itself are looked up on the web
-- "Send an email to John with subject hello"
+- "Send my completion letter from the downloads folder to Sam on WhatsApp", "Email my resume to sam@example.com", "Message Sam saying I'm on my way",
+  "Send it to Sam": he looks through Downloads, Documents, Desktop, Pictures, Videos and Music and asks "Is it this one?" until you say yes ("no, the one
+  in documents" narrows it down). Before anything is sent he names the file and the person and waits for your yes, said aloud, clicked or typed. For
+  WhatsApp the desktop app must be logged in. An email address is always read or typed, never guessed; he remembers the address of a name you used
+- "Open my college folder", "Find my physics pdf": if several fit, he asks about one after the other
 - "Create a todo: buy groceries"
 - "Upload Instagram Reels from [YouTube URL]"
 - "Tell me a joke"
