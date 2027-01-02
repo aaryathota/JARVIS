@@ -132,6 +132,9 @@ class Companion(QObject):
         screen_reader.before_capture = lambda: self._capture(True)
         screen_reader.after_capture = lambda: self._capture(False)
         self._apply_settings()
+        import natural_voice
+        if voice_name := natural_voice.chosen(self.settings["voice_id"]):
+            threading.Thread(target=natural_voice.warm_up, args=(voice_name, self.settings["voice_rate"]), name="voice loader", daemon=True).start()
         if not self.panel:
             self.panel = windows.Panel(self.web, self.bridge)      # ready before the first click
         if not self.settings["welcomed"]:
@@ -839,7 +842,8 @@ class Companion(QObject):
         self._refresh_mic()
 
     def voices(self):
-        """Installed Windows voices, read once (any worker thread)"""
+        """The natural voices and the Windows ones, which are read once (any worker thread)"""
+        import natural_voice
         if self._voices is None:
             try:
                 import pythoncom
@@ -849,8 +853,8 @@ class Companion(QObject):
                                 for v in Dispatch("SAPI.SpVoice").GetVoices()]
             except Exception as e:
                 print(f"[VOICES] {type(e).__name__}: {e}")
-                return []
-        return self._voices
+                return natural_voice.voices()
+        return natural_voice.voices() + self._voices
 
     def _set_keys(self):
         self.link_has_key = _shortcut_has_key(self.settings["key_toggle"])

@@ -10,6 +10,7 @@ import about_me
 import ai
 import deep_research
 import inbox
+import natural_voice
 import recent
 import tasks
 import utils
@@ -43,10 +44,119 @@ def test_he_hears_you_while_he_talks_and_checks_for_stop_before_you_finish(mic, 
 
 @pytest.mark.parametrize("text,kept,stops", [
     ("Stop", "", 1), ("Jarvis stop", "", 1), ("okay stop it", "", 1), ("please stop talking", "", 1), ("that's enough", "", 1),
-    ("shut down", "shut down", 0), ("Jarvis what's the time", "Jarvis what's the time", 0), ("stop the agents", "stop the agents", 0),
-    ("storage is full from iCloud", "", 0), ("stop at a charging point", "stop at a charging point", 0)])
+    ("shut down", "shut down", 1), ("Jarvis what's the time", "Jarvis what's the time", 1), ("stop the agents", "stop the agents", 1),
+    ("storage is full from iCloud", "", 0), ("stop at a charging point", "stop at a charging point", 1),
+    ("play some music", "play some music", 1), ("what about tomorrow", "what about tomorrow", 1), ("why", "why", 1),
+    ("yeah", "", 0), ("oh okay nice", "", 0), ("full", "", 0), ("", "", 0)])
 def test_words_said_over_him(talking, text, kept, stops):
     assert voice.over_him(text) == kept and len(talking) == stops
+
+
+def test_an_early_answer_to_his_question_counts_even_if_it_is_yes(talking, monkeypatch):
+    monkeypatch.setattr(utils, "saying", "Do you want Shorts or proper videos?")
+    assert voice.over_him("yes") == "yes" and time.monotonic() - voice.answering < 1
+    utils.SPEAKING = True
+    assert voice.over_him("shorts") == "shorts"
+    utils.SPEAKING = True
+    assert voice.over_him("do you want shorts or proper") == "" and len(talking) == 2        # his own question, heard back
+
+
+def test_an_early_answer_reaches_the_task_that_asked(brain, monkeypatch):
+    heard = []
+    monkeypatch.setattr(voice, "answering", time.monotonic())
+    brain.voice = voice
+    answers = brains.queue.Queue()
+    threading.Timer(.1, lambda: setattr(brain, "_ears", answers)).start()
+    monkeypatch.setattr(tasks, "start", lambda *a: heard.append(a))
+    brain._do("shorts", spoken=True)
+    assert answers.get_nowait() == "shorts" and not heard
+    brain._ears = None
+
+
+def test_talking_over_a_task_silences_its_next_lines_but_not_its_work(monkeypatch):
+    said, task = [], tasks.Task("brief me")
+    monkeypatch.setattr(utils, "speaker", task)
+    monkeypatch.setattr(tasks, "current", lambda: task)
+    monkeypatch.setattr(utils, "may_speak", lambda: True)
+    monkeypatch.delenv("JARVIS_SILENT", raising=False)
+    monkeypatch.setattr(natural_voice, "chosen", lambda _: "x")
+    monkeypatch.setattr(utils, "before_speaking", lambda: None)
+    monkeypatch.setattr(natural_voice, "say", lambda text, *_: said.append(text) or True)
+    utils.give_way()
+    utils.speak("And the weather")
+    assert not said and not task.cancel.is_set()
+    task.quiet = 0
+    utils.speak("Your report is ready")
+    assert said == ["Your report is ready"]
+
+
+def test_he_pauses_while_you_talk_over_him(mic, talking, monkeypatch):
+    held = []
+    monkeypatch.setattr(voice.stop_word, "Spotter", lambda on_stop: types.SimpleNamespace(check=lambda sound: held.append(utils.hold())))
+    monkeypatch.setattr(voice, "transcribe", lambda sound: "mm-hmm")
+    mic.tape = [HUSH] * 20 + [LOUD] * 60 + [HUSH] * 40
+    assert voice.listen() == "" and True in held
+    assert not utils.hold() and utils.SPEAKING and voice._ear.false_alarms == 0              # only nodding: he goes on
+
+
+# ------------------------------------------------------------------ the natural voice, without sound
+class Speakers:
+    """What would come out"""
+    heard, cut = [], False
+
+    def __init__(self, *_, **__): Speakers.heard, Speakers.cut = [], False
+    def __enter__(self): return self
+    def __exit__(self, *_): pass
+    def abort(self): Speakers.cut = True
+
+    def write(self, chunk):
+        Speakers.heard.append(float(abs(chunk).max()))
+        time.sleep(.001)
+
+
+@pytest.fixture
+def speakers(monkeypatch):
+    fake = types.SimpleNamespace(OutputStream=Speakers, query_devices=lambda: [{"name": "Microsoft Sound Mapper - Output", "max_output_channels": 2}])
+    monkeypatch.setitem(sys.modules, "sounddevice", fake)
+    monkeypatch.setattr(natural_voice, "_sound", lambda text, voice, speed: natural_voice.np.ones(natural_voice.CHUNK * 50, natural_voice.np.float32))
+
+
+def test_the_natural_voice_pauses_goes_on_and_stops(speakers):
+    hold, stop, words = [False], [False], []
+    talk = threading.Thread(target=lambda: natural_voice.say("One two three. Four five six.", "x", 190, 1, lambda: stop[0], lambda: hold[0], lambda: words.append(1)), daemon=True)
+    talk.start()
+    assert _until(lambda: len(Speakers.heard) > 10)
+    hold[0] = True
+    assert _until(lambda: Speakers.heard[-5:] == [0] * 5)
+    hold[0] = False
+    talk.join(3)
+    assert sum(Speakers.heard) == 100 and len(words) >= 6 and not Speakers.cut      # every bit of it, in spite of the pause
+    talk = threading.Thread(target=lambda: natural_voice.say("One. " * 30, "x", 190, 1, lambda: stop[0], lambda: False, lambda: None), daemon=True)
+    talk.start()
+    assert _until(lambda: len(Speakers.heard) > 5)
+    stop[0] = True
+    talk.join(1)
+    assert Speakers.cut and sum(Speakers.heard) < 400
+
+
+def test_a_broken_natural_voice_hands_over_to_the_windows_one(speakers, monkeypatch):
+    def broken(*_): raise OSError
+    monkeypatch.setattr(natural_voice, "_sound", broken)
+    assert natural_voice.say("Hello", "x", 190, 1, lambda: False, lambda: False, lambda: None) is False
+
+
+def test_he_starts_with_a_short_piece():
+    long = "Gold is about twelve thousand rupees per gram, according to GoodReturns, and it may change. It went up. A bit. Since May."
+    assert natural_voice.pieces(long) == ["Gold is about twelve thousand rupees", "per gram, according to GoodReturns, and it may change.", "It went up. A bit. Since May."]
+    assert natural_voice.pieces(" ... \n") == [] and " ".join(natural_voice.pieces(long)) == long
+
+
+def test_which_voice(monkeypatch):
+    monkeypatch.setattr(natural_voice.os.path, "exists", lambda _: True)
+    assert natural_voice.chosen("") == "bm_george" == natural_voice.chosen("kokoro:gone") and natural_voice.chosen("kokoro:af_heart") == "af_heart"
+    assert natural_voice.chosen("HKEY_LOCAL_MACHINE/David") is None
+    monkeypatch.setattr(natural_voice.os.path, "exists", lambda _: False)
+    assert natural_voice.chosen("") is None and natural_voice.voices() == []
 
 
 def test_without_echo_cancellation_he_ignores_his_own_voice(mic, talking):
@@ -78,6 +188,7 @@ class Engine:
 def test_stop_also_drops_the_sentences_that_wait(monkeypatch):
     Engine.said = []
     monkeypatch.setattr(utils.pyttsx3.engine, "Engine", Engine)
+    monkeypatch.setattr(natural_voice, "chosen", lambda _: None)
     monkeypatch.setattr(utils, "before_speaking", lambda: None)
     monkeypatch.setattr(utils, "may_speak", lambda: True)
     monkeypatch.delenv("JARVIS_SILENT", raising=False)

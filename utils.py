@@ -2,10 +2,12 @@ import os
 import re
 import sys
 import threading
+import time
 
 import pyttsx3
 
 import jarvis_events
+import natural_voice
 import tasks
 
 # Global engine lock - ensures only one speech at a time
@@ -25,6 +27,18 @@ def may_speak():
 
 def before_speaking():
     """voice.py replaces this: let the user finish their sentence first"""
+
+
+def hold():
+    """voice.py replaces this: wait, somebody may be interrupting"""
+    return False
+
+
+def give_way():
+    """You started talking about something: he leaves the rest unsaid, and the task that was talking goes on quietly"""
+    if speaker:
+        speaker.quiet = time.monotonic() + 3
+    stop_speaking()
 
 
 def stop_speaking():
@@ -63,6 +77,9 @@ def speak(text):
     # Scheduled/daily runs set JARVIS_SILENT=1: log only, never talk out loud
     if os.getenv("JARVIS_SILENT", "").lower() in ("1", "true", "yes") or not VOICE["on"] or not may_speak():
         return
+    if task and time.monotonic() < task.quiet:
+        return                                     # the next lines of something you talked over: shown, not said
+    natural = natural_voice.chosen(VOICE["id"])
     
     def speak_sync():
         """Run speech synchronously in a worker thread"""
@@ -73,6 +90,12 @@ def speak(text):
                 if _hushed != mine or task and task.cancel.is_set():
                     return
                 try:
+                    SPEAKING, speaker, saying = True, task, text
+                    jarvis_events.emit("speaking", on=True)
+                    if natural and natural_voice.say(_for_the_ear(text), natural, VOICE["rate"], VOICE["volume"], lambda: _hushed != mine,
+                                                     lambda: hold(), lambda: jarvis_events.emit("word")):
+                        return
+
                     # Create fresh engine for each speech (more reliable)
                     eng = pyttsx3.engine.Engine()      # not init(): that hands back the last sentence's finished engine, which stays silent
                     eng.setProperty('rate', VOICE["rate"])
@@ -82,7 +105,7 @@ def speak(text):
                     try:
                         voices = eng.getProperty('voices')
                         if voices:
-                            eng.setProperty('voice', VOICE["id"] or voices[0].id)
+                            eng.setProperty('voice', voices[0].id if natural else VOICE["id"] or voices[0].id)
                     except Exception:
                         pass
 
@@ -95,8 +118,6 @@ def speak(text):
                     print("[SPEAK] Playing audio NOW...")
                     sys.stdout.flush()
                     
-                    SPEAKING, speaker, saying = True, task, text
-                    jarvis_events.emit("speaking", on=True)
                     eng.say(_for_the_ear(text))
                     eng.runAndWait()  # BLOCKS until done
                     
@@ -116,4 +137,4 @@ def speak(text):
     # Run in thread so it doesn't block main
     thread = threading.Thread(target=speak_sync, daemon=False)
     thread.start()
-    thread.join(timeout=15)  # CRITICAL: Wait for thread to complete (max 15 seconds)
+    thread.join(timeout=180 if natural else 15)      # the Windows voice sometimes never returns

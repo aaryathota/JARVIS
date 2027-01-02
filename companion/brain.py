@@ -187,6 +187,10 @@ class Brain:
             self.tell("user", {"text": text})
             self.tell("own", {"name": own, "text": text.lower()})
             return
+        if spoken and time.monotonic() - getattr(self.voice, "answering", -9) < 1:      # said before he had finished asking: the task is about to listen
+            until = time.monotonic() + .6
+            while not self._ears and time.monotonic() < until:
+                time.sleep(.01)
         ears = self._ears
         if ears:                                     # a command asked you something aloud: this is the answer
             ears.put(text)

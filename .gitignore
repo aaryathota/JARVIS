@@ -30,6 +30,7 @@ companion.json
 companion.json.tmp
 reports/
 reminders.json
+voices/
 
 # --- Media & working folders ---
 downloads/

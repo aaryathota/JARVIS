@@ -43,6 +43,8 @@ without that, set the environment variable `JARVIS_NO_PLAN=1` first.
   best one on your screen (only if that page is in front), and JARVIS explains it with next steps. It opens in Notepad, or as a
   picture in Paint if the topic is visual. Add "in Notepad" or "in Paint" to choose, or say "research what's on my screen".
   Reports stay in `reports/`.
+- Talk over him whenever you like: he pauses as soon as you speak, drops the rest and listens. "Yeah" or "mm-hmm" doesn't interrupt him, and work he
+  has started goes on.
 - "Stop" ends what he is saying or doing, also while he is talking. "Go to sleep" and "wake up" work too.
 - "Shut down" (or "quit") closes all of JARVIS at once, even while a Short is being made. Your PC stays on.
 - He roams: along the bottom of the screen, on top of your window, to the side to see what you're doing. Settings > Movement turns
@@ -93,6 +95,13 @@ she catches many mistakes, not all.
 "Open YouTube", then "search best anime fights", then "play the second one": it all happens in the same tab, if that tab is the visible one in
 its window. "Open the website you just made", "it doesn't run, check again", "what did you just do" and "do that again" work too. He builds a
 website or project only when you clearly order it.
+
+### His voice
+
+He speaks with [Kokoro](https://github.com/thewh1teagle/kokoro-onnx), a natural voice that runs on your PC: free, offline, and nothing he says leaves it. Choose
+another voice or the speed in the settings. It needs these two files (354 MB) in a folder called `voices`; without them he uses the Windows voice:
+[kokoro-v1.0.onnx](https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx) and
+[voices-v1.0.bin](https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin).
 
 ### How he listens
 

@@ -4,6 +4,7 @@
 
 # Core voice & speech
 SpeechRecognition>=3.10.0
+kokoro-onnx>=0.7        # his natural voice; the model files go in voices/ (see README)
 sounddevice>=0.5         # microphone with echo cancellation, so "stop" works while he talks
 PyAudio>=0.2.14          # the spare way to open the microphone
 pyttsx3>=2.90

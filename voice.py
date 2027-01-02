@@ -11,11 +11,13 @@ import threading
 import time
 import wave
 from collections import deque
+from difflib import SequenceMatcher
 
 import numpy as np
 import speech_recognition as sr
 
 import jarvis_events
+import natural_voice
 import stop_word
 import utils
 
@@ -88,7 +90,11 @@ class _ClearMicrophone:
 
     def __enter__(self):
         import sounddevice as sd
-        sd._terminate(), sd._initialize()             # notice a headset that was plugged in
+        if natural_voice.playing.acquire(blocking=False):      # not while he talks through it
+            try:
+                sd._terminate(), sd._initialize()     # notice a headset that was plugged in
+            finally:
+                natural_voice.playing.release()
         device = next(api["default_input_device"] for api in sd.query_hostapis() if "WASAPI" in api["name"])
         options = sd.WasapiSettings(auto_convert=True)
         options._streaminfo.streamCategory = 9        # "speech": echo cancellation on, and your music isn't turned down as in a call
@@ -116,6 +122,8 @@ class _Ear:
         self.lock = threading.Lock()
         self.clear = True                             # echo cancellation works: keep listening while he talks
         self.spotter = None
+        self.held = False                             # he paused, because you may be interrupting him
+        self.false_alarms = 0                         # pauses in a row for nothing, such as his own echo
 
     def want(self, seconds, forced=False):
         self.forced, self.until = forced, time.monotonic() + seconds
@@ -170,13 +178,14 @@ class _Ear:
             if not phrase:
                 before.append(data)
                 if sum(c > .5 for c in chances) >= 3:
-                    phrase, quiet, spoken, self.hearing, over = list(before), 0, 3, True, utils.SPEAKING
+                    phrase, quiet, spoken, self.hearing, over, self.held = list(before), 0, 3, True, utils.SPEAKING, False
                 elif self.finish.is_set():            # key released and nothing was said
                     self.finish.clear()
                     self._put(b"".join(before) if self.forced and max(chances) > .3 else b"")
                 continue
             phrase.append(data)
             over = over or utils.SPEAKING
+            self.held = self.held or over and spoken >= 9 and self.false_alarms < 3
             if utils.SPEAKING and count % 6 == 0 and not re.search(r"\b(?:stop|shut|quiet)\b", utils.saying, re.I):     # his own words: let Whisper decide
                 self.spotter = self.spotter or stop_word.Spotter(hush)
                 self.spotter.check(b"".join(phrase[-70:]))
@@ -199,15 +208,37 @@ def hush():
 
 
 _STOP = re.compile(r"(?:(?:hey|ok|okay|no|please|just|jarvis|can you) )*(?:stop|be quiet|quiet|shut up|enough|that's enough)(?: (?:stop|it|talking|now|please|jarvis|speaking|reading|there))*", re.I)
+_NODDING = re.compile(r"(?:(?:yeah|yes|yep|yup|ya|ok|okay|right|sure|nice|cool|great|good|wow|oh|ah|uh|um|hm+|mm+|huh|haha|i see|got it|alright|really|true|no way|achha|haan) ?)+", re.I)
 _ORDER = re.compile(r"(?:(?:hey|ok|okay|no|please) )*(?:jarvis|stop|cancel|shut ?down|quit|exit)\b", re.I)
 
 
 def over_him(text):
-    """What to do with words you said while he was talking: "stop" quiets him, orders count, the rest may be his own echo"""
+    """What to do with words heard while he was talking: "stop" quiets him, "yeah" and his own echo don't count, anything else
+    is you interrupting: he gives way and listens to that"""
+    global answering
     if _STOP.fullmatch(text):
         hush()
         return ""
-    return text if _ORDER.match(text) else ""
+    words, his = re.findall(r"[\w']+", text.lower()), re.findall(r"[\w']+", utils.saying.lower())
+    same = sum(m.size for m in SequenceMatcher(None, words, his, False).get_matching_blocks())
+    asked = utils.saying.rstrip().endswith("?")
+    if words and not asked and _NODDING.fullmatch(" ".join(words)):
+        return ""
+    if not words or same >= .6 * len(words) and (len(words) > 2 or not asked and not _ORDER.match(text)):
+        _ear.false_alarms += 1
+        return ""
+    _ear.false_alarms = 0
+    if utils.SPEAKING:
+        print("[MIC] You interrupted him")
+        if asked:                                     # an early answer to his question: the task needs it, and its next words
+            answering = time.monotonic()
+            utils.stop_speaking()
+        else:
+            utils.give_way()
+    return text
+
+
+answering = -9                                        # when you last answered a question before he had finished asking
 
 
 _ear = _Ear()
@@ -226,6 +257,7 @@ def _let_them_finish():
 
 
 utils.before_speaking = _let_them_finish
+utils.hold = lambda: _ear.held and (hearing() or not _ear.phrases.empty())
 
 
 # ------------------------------------------------------------------------------------------ sound to text

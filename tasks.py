@@ -46,6 +46,7 @@ class Task:
         self.began, self.threads = time.time(), 0
         self.replies, self.details = [], []
         self.ignored = self.shown = False
+        self.quiet = 0                        # until then its words are only shown: you talked over them
 
     @property
     def agent(self):
