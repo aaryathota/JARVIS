@@ -250,6 +250,16 @@ def _words(text):
     return re.findall(r"[\w']+", text.lower().replace("’", "'"))
 
 
+def _about_what_is_open(words):
+    import hands                                      # here: it is only needed while you work on something together
+    return hands.editing(words)
+
+
+def clear_order(text):
+    """It can hardly be anything but an order for a computer, so for a while after the last one it needs no name"""
+    return bool(re.match(r"(?:(?:please|now|and|then|ok|okay|no) )*(?:(?:open|close|maximi[sz]e|minimi[sz]e|draw|undo|save|search|play) \w+|(?:make|write|add|put|type|insert)\b.* (?:in|on) (?:excel|word|paint|notepad)\b)", _tidy(text), re.I))
+
+
 def for_him(text):
     """Does he act on this phrase? It has his name in it, or follows his answer within seconds"""
     global called
@@ -262,6 +272,10 @@ def for_him(text):
         return True
     if len(words) > 1 and began - utils.ended < 45 and f" say {' '.join(words)} " in f" {' '.join(_words(utils.saying))} ":
         return True                                   # the very words he just offered: "Say play the first one to watch it"
+    if len(words) < 30 and began - jarvis_events.editing < 90 and _about_what_is_open(re.sub(r"^(?:(?:now|and|then|ok|okay|also|please|no) )+", "", " ".join(words))):
+        return True                                   # the next change to what you're working on together
+    if len(words) < 13 and clear_order(text) and began - max(attended, called, jarvis_events.editing + 45) < 45:
+        return True
     return began - max(attended, called) < FOLLOW_UP and not _MANNERS.fullmatch(" ".join(words))
 
 
@@ -322,6 +336,11 @@ _HINT = "Jarvis, Sage, Scout, Clipper, Penny, Dash, Vera, Claude, Groq, Spotify,
 _IMAGINED = re.compile(r"(?:thanks|thank you) for watching.*|(?:please )?(?:like and )?subscribe.*|s+h+\W*|you\W*|\W*", re.I | re.S)
 
 
+def _claude(text):
+    """ "OpenClawed", "MyClaud", "clod" """
+    return re.sub(r"\b(open|close|my|the)? ?(?:clod|claud|clawed)\b", lambda m: f"{m[1]} Claude" if m[1] else m[0].replace(m[0].strip(), "Claude"), text, flags=re.I)
+
+
 def _tidy(text):
     """Whisper writes sentences; commands are matched without punctuation ('at 6.30.' -> 'at 6:30')"""
     text = re.sub(r"\b(at|by|to|till|until|from|for|around|before|after) (1?\d|2[0-3])\.([0-5]\d)\b", r"\1 \2:\3", text.strip(), flags=re.I)
@@ -329,13 +348,21 @@ def _tidy(text):
     text = re.sub(r"^(?:here'?s|here is|he'?s|hay|a)[, ]+(?=Jarvis\b)", "Hey ", text, flags=re.I)
     text = re.sub(r"\b((?:draw|sketch)\b.* (?:on|in|with)(?: ms| microsoft)?) (?:pint|paints|pain|point)\b", r"\1 Paint", text, flags=re.I)
     text = re.sub(r"\b(?:onwards?|on ward|on world)[.?!]*$", "on Word", text, flags=re.I)
-    text = re.sub(r"\bclod\b", "Claude", text, flags=re.I)
+    text = re.sub(r"^(?:v[ai]v[iu]+s|varvis|garvis|charvis|harvis|jarvius)\b", "Jarvis", text, flags=re.I)
+    text = re.sub(r"^((?:hey )?Jarvis,? )(open|clos|maximi[sz]|minimi[sz])ed\b", lambda m: m[1] + m[2] + ("" if m[2].lower() == "open" else "e"), text, flags=re.I)      # "Jarvis, open the"
+    text = _claude(text)
+    text = re.sub(r"\bcloud(?= (?:app|code|desktop)\b)", "Claude", text, flags=re.I)
+    text = re.sub(r"\bClaude (?:gore|core|cold|kode|coat)\b", "Claude Code", text, flags=re.I)
+    text = re.sub(r"\bClaude (?:dex\w*|desk ?\w*)\b", "Claude desktop", text, flags=re.I)
+    text = re.sub(r"\b((?:open|close|maximi[sz]e|minimi[sz]e)(?: up)?(?: the| my)?) (?:clor|claw|clo|clode|clord|clore|cloud)\b-?", r"\1 Claude", text, flags=re.I)
+    text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", text)                         # 9,000
+    text = re.sub(r"^(add|open|close|make|draw)(?=[A-Z])", r"\1 ", re.sub(r"(?<=[a-z]{2})(?=\d{2,}$)", " ", text))          # "addGym1200"
     text = re.sub(r"[,!?;…\"]+|\.+(?=\s|$)", " ", text.replace("’", "'"))
     return " ".join(text.split())
 
 
 _FILES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "voices", "whisper-small.en")
-_NAMES = "Jarvis Sage Scout Clipper Penny Dash Vera Tube Claude"
+_NAMES = "Jarvis Sage Scout Clipper Penny Dash Vera Tube Claude Code maximize minimize"
 _whisper, _worker, _early = None, ThreadPoolExecutor(1, "hearing"), {}
 
 
@@ -358,23 +385,24 @@ def load():
 
 
 def _once(text):
-    """Whisper sometimes writes a short sentence twice, and noise as one thing over and over"""
-    if re.search(r"(\b\w{1,12}\W+)\1{4}", text + " ") or re.search(r"(\b(?:[\w']+\W+){2,5})\1{2}", text + " ", re.I):
-        return ""
+    """Whisper often writes a short order many times over ("Undo that Undo that..."): that is the order, once. Noise repeats only in a part of it."""
     words = [re.sub(r"[^\w']", "", w) for w in text.lower().split()]
     for n in range(1, len(words) * 2 // 3 + 1):
         if all(word == words[i % n] or i == len(words) - 1 > n and words[i % n].startswith(word) for i, word in enumerate(words)):
             return " ".join(text.split()[:n])
+    if re.search(r"(\b\w{1,12}\W+)\1{4}", text + " ") or re.search(r"(\b(?:[\w']+\W+){2,5})\1{2}", text + " ", re.I):
+        return ""
     return text
 
 
 def _read(samples):
     """(text, how sure it is: 0 = completely, -1 = guessing)"""
+    samples = np.pad(samples, (int(.3 * RATE), int(.4 * RATE)))          # without some silence around it the last word gets lost: "Add books 700"
     _whisper.seconds = len(samples) / RATE
     found, _ = _whisper.transcribe(samples, language="en", beam_size=1, temperature=0, condition_on_previous_text=False, without_timestamps=True,
                                    hotwords=_NAMES, max_new_tokens=int(_whisper.seconds * 6) + 12)
     found = [s for s in found if s.no_speech_prob < .6 and s.avg_logprob > -1.1]
-    return (_once(" ".join(s.text.strip() for s in found)), min(s.avg_logprob for s in found)) if found else ("", 0)
+    return (_once(_claude(" ".join(s.text.strip() for s in found))), min(s.avg_logprob for s in found)) if found else ("", 0)
 
 
 def _louder(sound):

@@ -631,7 +631,7 @@ def execute(command):
         run_workflow(name)
         return
     # Instant commands (apps, windows, volume, time, directions...): no AI call needed. "Switch to Claude" means the AI, not the app.
-    if not re.search(r"\b(?:claude|groq|cloud|auto(?:matic)?(?: mode)?)$", command) and quick_commands.handle(command, speak_and_ui):
+    if (re.search(r"\b(?:open|launch|start|show|close|maximi[sz]e|minimi[sz]e)\b", command) or not re.search(r"\b(?:claude|groq|cloud|auto(?:matic)?(?: mode)?)$", command)) and quick_commands.handle(command, speak_and_ui):
         if tasks.current() and not tasks.current().intent:
             jarvis_events.emit("intent", name="quick")
         if ML_AVAILABLE:

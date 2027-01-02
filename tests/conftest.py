@@ -17,6 +17,9 @@ def fresh(monkeypatch, tmp_path):
     monkeypatch.setattr(pc, "browser_tab", lambda site: None)
     monkeypatch.setattr(pc, "site_in_front", lambda sites: "")
     monkeypatch.setattr(hands, "BOXES", {})            # searches open directly: no real typing
+    monkeypatch.setattr(hands, "windows", lambda: [])
+    monkeypatch.setattr(hands.jarvis_events, "editing", -999)
+    monkeypatch.setattr(hands, "_worked", ["", -999])
     monkeypatch.setattr(hands, "find_window", lambda name: None)
     monkeypatch.setattr(ai, "stream_claude", lambda *a, **k: iter(()))
     monkeypatch.setattr(jarvis_events, "_listeners", jarvis_events._listeners[:])

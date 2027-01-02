@@ -186,6 +186,8 @@ class Brain:
         if spoken and not self._ears and time.monotonic() - getattr(self.voice, "answering", -9) >= 1 and not (own in ("stop", "stop_all", "stop_agent", "stop_short", "agents_home") and (self.busy or self._speaking())):
             if not self.voice.for_him(text):
                 print(f"[IGNORED] Said without his name: {text}")
+                if self.voice.clear_order(text):
+                    self.tell("line", {"text": "If that was for me, start with Jarvis."})
                 return
             followup = not (self.voice.pressed or self.voice.named(text))
         if own:

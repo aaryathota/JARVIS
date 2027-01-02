@@ -9,6 +9,7 @@ In terminal mode nobody listens and emit() does nothing.
 """
 
 _listeners = []
+editing = -999                       # when he last changed something in Excel, Word or Paint: the next change needs no name
 hands = False                        # he is using the mouse or keyboard himself
 
 

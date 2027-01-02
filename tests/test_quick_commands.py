@@ -21,6 +21,7 @@ def did(monkeypatch, tmp_path):
     monkeypatch.setattr(pc.os, "startfile", lambda p: log.append(("file", p)), raising=False)
     monkeypatch.setattr(pc, "keys", lambda combo, times=1: log.append(("keys", combo)))
     monkeypatch.setattr(pc, "close_app", lambda n: log.append(("close", n)) or True)
+    monkeypatch.setattr(pc, "windows_of", lambda name: [])
     monkeypatch.setattr(pc, "focus_app", lambda n: False)
     monkeypatch.setattr(nav, "PLACES_FILE", str(tmp_path / "places.json"))
     monkeypatch.setattr(nav, "route", lambda a, b: {"distance": "9.0 kilometres", "duration": "20 minutes", "steps": []})

@@ -24,7 +24,7 @@ def no_limits(monkeypatch):
 # ---------------------------------------------------------------- hearing
 @pytest.mark.parametrize("heard,text", [
     ("Jarvis Stop Jarvis Stop", "Jarvis Stop"), ("Isn't Vera your sub-agent? Isn't Vera your sub-agent? Isn", "Isn't Vera your sub-agent?"),
-    ("no no", "no"), ("open chrome and open spotify", "open chrome and open spotify"), ("play bye bye bye", "play bye bye bye"), ("T-T-T-T-T-T-T-T-T", ""),
+    ("no no", "no"), ("open chrome and open spotify", "open chrome and open spotify"), ("play bye bye bye", "play bye bye bye"), ("T-T-T-T-T-T-T-T-T", ""), ("Undo that " * 20, "Undo that"), ("Make the roof blue " * 9 + "Make the", "Make the roof blue"),
     ("Athens my son and my son and my son and my son and my son", ""), ("", "")])
 def test_a_sentence_written_twice_is_heard_once(heard, text):
     assert voice._once(heard) == text
@@ -247,5 +247,102 @@ def test_letters_and_sheets_need_no_ai_to_be_understood(monkeypatch, words):
 
 def test_opening_paint_to_draw_is_a_drawing(monkeypatch):
     done = []
-    monkeypatch.setattr(hands, "draw", lambda what, say: done.append(what))
+    monkeypatch.setattr(hands, "draw", lambda what, say, onto=False: done.append(what))
     assert hands.handle("can you open paint and draw me a cat", lambda t: None) and done == ["a cat"]
+
+
+@pytest.mark.parametrize("heard,meant", [("Jarvis, opened the Claude app.", "Jarvis open the Claude app"), ("Open my Claude Gore session", "Open my Claude Code session"), ("Open Clor-", "Open Claude"),
+                                         ("Open the Claude Dexcorp app", "Open the Claude desktop app"), ("Jarvis, maximized Chrome", "Jarvis maximize Chrome"), ("Vavius, close Spotify", "Jarvis close Spotify"), ("Jarvis OpenClawed", "Jarvis Open Claude"), ("change rent to 9,000", "change rent to 9000"), ("addGym1200", "add Gym 1200"), ("ask clod about it", "ask Claude about it"), ("Open MyClaud Code Session", "Open My Claude Code Session"),
+                                         ("Jarvis, is the cloud expensive?", "Jarvis is the cloud expensive"), ("Who opened the door?", "Who opened the door")])
+def test_misheard_claude_and_open(heard, meant):
+    assert voice._tidy(heard) == meant
+
+
+@pytest.mark.parametrize("text,wait,his", [("Open the Claude desktop app", 30, True), ("Maximize Chrome", 30, True), ("add a row in Excel", 30, True), ("Maximize Chrome", 60, False),
+                                           ("He said it was his length and I think", 30, False), ("Please come to me", 30, False)])
+def test_a_clear_order_needs_no_name_for_a_while(monkeypatch, text, wait, his):
+    for name, value in (("pressed", False), ("began", 100 + wait), ("attended", 100), ("called", 0)):
+        monkeypatch.setattr(voice, name, value)
+    monkeypatch.setattr(voice.utils, "ended", 90)
+    assert voice.for_him(text) == his
+
+
+def test_claude_is_an_app_and_is_shown_when_it_is_open(monkeypatch):
+    pc, did = hands.pc, []
+    monkeypatch.setattr(pc, "_index", {"claude": ("Claude", "id")})
+    monkeypatch.setattr(pc, "windows_of", lambda name: [7])
+    monkeypatch.setattr(pc, "_to_front", lambda h: did.append(h) or True)
+    monkeypatch.setattr(pc, "launch", lambda app: did.append("launched"))
+    for name in ("claude", "the claude app", "my claude code session", "the claude desktop app on the taskbar", "cloud"):
+        assert pc.open_things(name) == ["Claude"]
+    assert did == [7] * 5
+
+
+def test_a_misheard_window_name_means_the_one_in_front(monkeypatch):
+    did = []
+    monkeypatch.setattr(hands, "find_window", lambda name: 5 if name == "" else None)
+    monkeypatch.setattr(hands, "place", lambda w, spot: did.append((w, spot)))
+    monkeypatch.setattr(hands.pc, "find_app", lambda name: ("Spotify", "x") if name == "spotify" else None)
+    assert hands.handle("maximize the quarter", print) and did == [(5, "maximize")]
+    assert not hands.handle("minimize spotify", print) and len(did) == 1          # a real app that just isn't open
+
+
+def test_the_newest_download_is_deleted_only_after_a_yes(monkeypatch, tmp_path):
+    (tmp_path / "Downloads").mkdir()
+    file = tmp_path / "Downloads" / "setup.exe"
+    file.write_text("x")
+    monkeypatch.setattr(extras.os.path, "expanduser", lambda p: str(tmp_path))
+    monkeypatch.setattr(extras, "_recycle", lambda path: extras.os.remove(path))
+    monkeypatch.setattr(hands, "_allowed", lambda question: "setup.exe" not in question)
+    said = []
+    assert extras.handle("delete the recent download", said.append) and file.exists() and said == ["Okay, I left it."]
+    monkeypatch.setattr(hands, "_allowed", lambda question: True)
+    assert extras.handle("delete my latest download", said.append) and not file.exists()
+
+
+def test_he_asks_before_a_download():
+    assert hands._ASK_FIRST.search("Download desktop app")
+
+
+@pytest.fixture
+def open_windows(monkeypatch):
+    shown = [(1, "Book1 - Excel", "excel")]
+    monkeypatch.setattr(hands, "windows", lambda: shown)
+    monkeypatch.setattr(hands.ctypes.windll.user32, "IsIconic", lambda h: 0)
+    monkeypatch.setattr(hands, "_worked", ["", -999])
+    return shown
+
+
+def test_the_next_change_needs_no_app_name(open_windows, monkeypatch):
+    done = []
+    monkeypatch.setattr(office, "work", lambda c, say, name="": done.append((c, name)))
+    for words in ("now make the header blue", "delete the row for travel", "add a total row", "sort it by amount"):
+        assert office.handle(words, print) and done[-1] == (words, "Excel")
+    for words in ("add milk to my shopping list", "make a website for a bakery", "change your voice", "add a reminder for 6", "what is a total", "delete the recent download"):
+        assert not office.handle(words, print), words
+    open_windows[:] = [(2, "YouTube - Google Chrome", "chrome"), (1, "Book1 - Excel", "excel")]
+    assert not office.handle("add a total row", print)                  # something else is in front, and he did nothing there
+    hands.worked("Excel")
+    assert office.handle("add a total row", print)
+
+
+def test_while_you_work_together_changes_need_no_jarvis(open_windows, monkeypatch):
+    now = voice.time.monotonic()
+    for name, value in (("pressed", False), ("began", now), ("attended", now - 50), ("called", 0)):
+        monkeypatch.setattr(voice, name, value)
+    monkeypatch.setattr(voice.jarvis_events, "editing", now - 50)
+    assert voice.for_him("Now make the header blue") and voice.for_him("Undo that") and not voice.for_him("I think it was his length")
+    monkeypatch.setattr(voice.jarvis_events, "editing", now - 200)
+    assert not voice.for_him("Now make the header blue")
+
+
+def test_changes_go_into_the_same_drawing(open_windows, monkeypatch):
+    done = []
+    open_windows[:] = [(9, "Untitled - Paint", "mspaint")]
+    monkeypatch.setattr(hands, "find_window", lambda name: 9)
+    monkeypatch.setattr(hands, "drawing", (9, "a house"))
+    monkeypatch.setattr(hands, "draw", lambda what, say, onto=False: done.append((what, onto)))
+    for words, same in (("add a tree next to the house", True), ("draw a dog beside it", True), ("make the roof blue", True), ("remove the sun", True), ("draw a cat", False)):
+        assert hands.handle(words, lambda t: None) and done[-1][1] == same, words
+    open_windows[:] = []
+    assert hands.handle("draw a dog beside it", lambda t: None) and done[-1] == ("a dog beside it", False)          # that Paint is closed

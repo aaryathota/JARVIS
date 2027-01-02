@@ -98,7 +98,7 @@ def test_a_note_is_kept_even_if_notepad_did_not_open(monkeypatch, tmp_path):
 
 def test_drawings_are_saved_only_when_you_ask(screen, monkeypatch):
     said, saved = [], []
-    monkeypatch.setattr(hands, "draw", lambda what, say: said.append(what))
+    monkeypatch.setattr(hands, "draw", lambda what, say, onto=False: said.append(what))
     monkeypatch.setattr(hands, "save_drawing", lambda: saved.append(1) or "x.png")
     monkeypatch.setattr(hands, "drawing", (7, "a cat"))
     assert hands.handle("draw a cat in paint", said.append) and said == ["a cat", "There you go."] and not saved

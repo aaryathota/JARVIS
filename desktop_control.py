@@ -32,6 +32,7 @@ ALIASES = {
     "explorer": "file explorer", "files": "file explorer", "my files": "file explorer",
     "cmd": "command prompt", "powershell": "windows powershell", "ms paint": "paint",
     "teams": "microsoft teams", "store": "microsoft store", "zoom": "zoom workplace",
+    **dict.fromkeys(("cloud", "claude code", "claude desktop", "claude session", "claude code session", "claude ai", "claude code desktop"), "claude"),
     "docker": "docker desktop", "calc": "calculator", "wallet": "exodus",
     "exodus wallet": "exodus", "mongodb": "mongodb compass", "fifa": "ea sports fc 26", "ea fc": "ea sports fc 26", "roblox": "roblox player",
 }
@@ -174,7 +175,7 @@ def _check_opened(name, before, wait=20):
 # ---------------------------------------------------------------- open
 def resolve(target):
     """Turn a spoken thing into (label, function that opens it), or None if we don't know it."""
-    t = norm(target)
+    t = re.sub(r" (?:(?:which|that) is )?(?:already )?(?:on|in|from) (?:the |my )?(?:task ?bar|desktop|pc|computer|laptop)$", "", norm(target))
     if not t or t.endswith(" mode"):
         return None
     raw = target.strip().lower()
@@ -202,7 +203,10 @@ def resolve(target):
     if not app and name in SITES:
         return name, lambda: webbrowser.open(SITES[name])
     app = app or find_app(name)
-    return (app[0], lambda: launch(app)) if app else None
+    if not app:
+        return None
+    there = None if app[0].lower() == "file explorer" else next(iter(windows_of(app[0])), None)
+    return app[0], lambda: there and _to_front(there) or launch(app)          # already open: just show it
 
 
 def open_things(target):

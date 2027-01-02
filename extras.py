@@ -212,8 +212,13 @@ def find_files(words="", endings=(), places=None, seconds=4):
     return [path for _, path in sorted(found, reverse=True)]
 
 
+def _recycle(path):
+    from win32com.shell import shell
+    shell.SHFileOperation((0, 3, path, None, 0x40 | 0x10 | 0x4 | 0x400))          # delete, but undoable and without Windows' own questions
+
+
 def _files(_, low, say):
-    if m := re.fullmatch(r"(open|show|find)(?: me)? (?:my |the )?(?:last|latest|newest|most recent|recent) downloads?(?:ed)?(?: file)?", low):
+    if m := re.fullmatch(r"(open|show|find|delete|remove)(?: me)? (?:my |the )?(?:last|latest|newest|most recent|recent) (?:thing i )?downloads?(?:ed)?(?: file)?", low):
         _intent("find_file")
         folder = os.path.join(os.path.expanduser("~"), "Downloads")
         here = [e.path for e in os.scandir(folder) if e.is_file() and not e.name.endswith((".ini", ".crdownload", ".tmp", ".part"))]
@@ -228,6 +233,16 @@ def _files(_, low, say):
         found, opens = find_files(m["name"], _ENDINGS.get(m["kind"], ())), m[1] == "open"
     if not found:
         say("I couldn't find that in your Desktop, Documents or Downloads.")
+        return True
+    if m[1] in ("delete", "remove"):
+        import hands
+        age = (time.time() - os.path.getmtime(found[0])) / 3600
+        when = "less than an hour ago" if age < 1 else f"{age:.0f} hours ago" if age < 48 else f"{age / 24:.0f} days ago"
+        if hands._allowed(f"Your newest download is {os.path.basename(found[0])}, from {when}. Move it to the Recycle Bin?"):
+            _recycle(found[0])
+            say("I couldn't delete it. It may be open." if os.path.exists(found[0]) else "It's in the Recycle Bin.")
+        else:
+            say("Okay, I left it.")
         return True
     recent.results[:] = [(os.path.basename(p), p) for p in found[:3]]
     if opens:
