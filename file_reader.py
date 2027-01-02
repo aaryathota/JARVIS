@@ -35,15 +35,15 @@ def _table(path):
     return "\n\n".join(parts)
 
 
-def load(path):
-    """Read the file into `current`. Returns an error to say, or ''."""
+def read(path, most=MAX_CHARS):
+    """(what went wrong, its text, the path if it is a picture)"""
     name, kind = os.path.basename(path), os.path.splitext(path)[1].lower()
     if not os.path.isfile(path):
-        return "That isn't a file I can open."
+        return "That isn't a file I can open.", "", ""
     if SECRET.search(name):
-        return f"{name} looks like it holds secrets, so I won't read it."
+        return f"{name} looks like it holds secrets, so I won't read it.", "", ""
     if os.path.getsize(path) > 60_000_000:
-        return f"{name} is too big for me to read."
+        return f"{name} is too big for me to read.", "", ""
     text = picture = ""
     try:
         if kind in PICTURES:
@@ -54,23 +54,30 @@ def load(path):
             from pypdf import PdfReader
             for page in PdfReader(path).pages:
                 text += (page.extract_text() or "") + "\n"
-                if len(text) > MAX_CHARS:
+                if len(text) > most:
                     break
         elif kind == ".docx":
             from docx import Document
             text = "\n".join(p.text for p in Document(path).paragraphs)
         elif kind in TEXT:
             with open(path, encoding="utf-8", errors="replace") as f:
-                text = f.read(MAX_CHARS + 1)
+                text = f.read(most + 1)
         else:
-            return f"I can't read {kind or 'that kind of'} files yet. Try a PDF, Word, CSV, text, code or picture file."
+            return f"I can't read {kind or 'that kind of'} files yet. Try a PDF, Word, CSV, text, code or picture file.", "", ""
     except Exception as e:
         print(f"[FILE ERROR] {type(e).__name__}: {e}")
-        return f"I couldn't open {name}."
+        return f"I couldn't open {name}.", "", ""
     if not picture and not text.strip():
-        return f"I couldn't find any text in {name}. It may be a scan."
-    current.update(name=name, text=text, picture=picture)
-    return ""
+        return f"I couldn't find any text in {name}. It may be a scan.", "", ""
+    return "", text, picture
+
+
+def load(path):
+    """Read the file into `current`. Returns an error to say, or ''."""
+    problem, text, picture = read(path)
+    if not problem:
+        current.update(name=os.path.basename(path), text=text, picture=picture)
+    return problem
 
 
 def wants(command):

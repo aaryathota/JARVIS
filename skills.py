@@ -7,10 +7,13 @@ import os
 import re
 
 import about_me
+import agent
 import extras
 import file_reader
 import jarvis_events
+import learned
 import long_memory
+import my_files
 import office
 import screen_reader
 import tasks
@@ -23,7 +26,7 @@ def handle(command, say):
     c = _POLITE.sub("", (command or "").strip()).strip(" .!?")
     plain = re.sub(r"[^\w\s]", "", c.lower()).strip()
     try:
-        return _which_ai(plain, say) or about_me.handle(plain, say) or _memory(c, plain, say) or extras.handle(c, say) or office.handle(c, say) or _look(c, say) or _research(c, say)
+        return _which_ai(plain, say) or about_me.handle(plain, say) or learned.handle(c, say) or my_files.handle(c, say) or _voice(plain, say) or _memory(c, plain, say) or extras.handle(c, say) or agent.handle(c, say) or office.handle(c, say) or _look(c, say) or _research(c, say)
     except Exception as e:
         print(f"[SKILLS ERROR] {type(e).__name__}: {e}")
         say("Something went wrong with that. The log has the details.")
@@ -47,7 +50,38 @@ def _which_ai(plain, say):
     return False
 
 
+def _voice(plain, say):
+    if re.fullmatch(r"(?:learn|remember|recogni[sz]e|get to know) my voice(?: again)?", plain):
+        import voice
+        voice.learn_you(say)
+        return True
+    if re.fullmatch(r"(?:forget|delete|remove) my voice(?:print)?|listen to (?:everyone|everybody|anyone)(?: again)?", plain):
+        import who
+        who.forget()
+        say("Done. I no longer know your voice, so I listen to everyone the same.")
+        return True
+    if re.fullmatch(r"(?:do you (?:know|recogni[sz]e) my voice|who am i|whose voice is this)", plain):
+        import voice
+        import who
+        if who.knows_you():
+            say("It's you." if voice.by_you else "I know your voice, but I'm not sure this is it.")
+        elif plain == "who am i":
+            return False
+        else:
+            say("Not yet. Say learn my voice, and I'll get to know it.")
+        return True
+    return False
+
+
 def _memory(c, plain, say):
+    if re.fullmatch(r"(?:what|who) (?:do|did|have) i (?:owe|promise|promised)(?: to)?(?: (?:people|anyone|anybody|everyone|someone))?|(?:what are|whats|are there|do i have)?(?: (?:my|any|the))? ?(?:promises|deadlines)(?: (?:do i have|coming up|this week))?|whats (?:due|coming up)(?: (?:soon|this week|next))?", plain):
+        due = long_memory.due(60)
+        say("Nothing I know of. Say remember that, with a day in it, and I'll keep track." if not due else
+            f"{len(due)} thing{'s' if len(due) > 1 else ''}. " + " ".join(f"{day}: {text}." for day, text in due[:6]))
+        return True
+    if (m := re.fullmatch(r"(?:what|everything) (?:do )?you (?:know|remember) about (?!me$|yourself$)(?:my )?(.+)|what did i (?:tell|say to) you about (?:my )?(.+)", plain)) and (facts := long_memory.about(m[1] or m[2])):
+        say(". ".join(facts[:6]) + ".")
+        return True
     if m := re.fullmatch(r"(?:remember|note|don'?t forget|keep in mind)(?: that)?[,:]? (?!me to\b|to\b|when\b|what\b)(.+)", c, re.I | re.S):
         jarvis_events.emit("intent", name="memory_save")
         fact = re.sub(r"^(i|i'm|im|my)\b", lambda w: {"i": "I", "my": "My"}.get(w[0].lower(), "I'm"), m.group(1), flags=re.I)

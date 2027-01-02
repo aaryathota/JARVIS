@@ -24,6 +24,7 @@ import natural_voice
 import stop_word
 import tasks
 import utils
+import who
 
 # ---- MUTE: press this key (any window) to stop / resume listening.  Needs: pip install keyboard
 MUTE_KEY = "f8"
@@ -228,6 +229,8 @@ _MANNERS = re.compile(r"(?:(?:ok|okay|thank you|thanks|bye|goodbye|good night|so
 attended = called = -99                               # when he last finished something you asked; when you said just his name
 began = 0                                             # when the newest phrase started
 pressed = False                                       # it was said with the talk key down
+by_you = None                                         # the newest phrase was you (True), somebody else (False), or he can't tell
+last_sound = b""
 
 
 def named(text):
@@ -270,13 +273,15 @@ def for_him(text):
         if len(words) < 3:
             called = time.monotonic()
         return True
+    if by_you is False:                               # somebody else, a video or the TV
+        return False
     if len(words) > 1 and began - utils.ended < 45 and f" say {' '.join(words)} " in f" {' '.join(_words(utils.saying))} ":
         return True                                   # the very words he just offered: "Say play the first one to watch it"
     if len(words) < 30 and began - jarvis_events.editing < 90 and _about_what_is_open(re.sub(r"^(?:(?:now|and|then|ok|okay|also|please|no) )+", "", " ".join(words))):
         return True                                   # the next change to what you're working on together
     if len(words) < 13 and clear_order(text) and began - max(attended, called, jarvis_events.editing + 45) < 45:
         return True
-    return began - max(attended, called) < FOLLOW_UP and not _MANNERS.fullmatch(" ".join(words))
+    return began - max(attended, called) < (FOLLOW_UP * 2 if by_you else FOLLOW_UP) and not _MANNERS.fullmatch(" ".join(words))
 
 
 def over_him(text, saying=None):
@@ -310,6 +315,33 @@ def over_him(text, saying=None):
 
 
 answering = -9                                        # when you last answered a question before he had finished asking
+
+
+_YOURS = re.compile(r"\b(?:e-?mails?|mails?|inbox|gmail|memor(?:y|ies)|remember|forget|files?|documents?|notes?|calendar|expenses?|delete|remove|send|shut ?down|agent mode|download|upload|passwords?|about me|my (?:day|screen|tasks?|list))\b", re.I)
+
+
+def not_for_others(text):
+    """Somebody else's voice asks for something private or that can't be undone"""
+    return by_you is False and not pressed and bool(_YOURS.search(text))
+
+
+_SAMPLES = ("Jarvis, what's the weather like today?", "Open YouTube and play some calm music for me.", "Draw a house with a red roof and a big tree.", "Remind me to call my friend tomorrow evening.")
+
+
+def learn_you(say):
+    """Hear you say four sentences, and keep what makes your voice yours"""
+    sounds = []
+    say("I'll say a sentence, and you repeat it. Be alone in the room if you can.")
+    for sentence in _SAMPLES:
+        for _ in range(2):
+            say(sentence)
+            if listen() and len(last_sound) > RATE * 2 * 1.2:
+                sounds.append(last_sound)
+                break
+    if who.learn(sounds):
+        say("Thanks, I know your voice now. Other people can still ask me everyday things, but not about your mail, files or memories.")
+    else:
+        say("I couldn't get a clear picture of your voice. Try again somewhere quieter: say learn my voice.")
 
 
 _ear = _Ear()
@@ -500,7 +532,7 @@ def listen(push_to_talk=False):
     """One spoken phrase as text ('' if nothing was said). push_to_talk works even while muted."""
     if ask := other_listener():
         return ask()
-    global began, pressed
+    global began, pressed, by_you, last_sound
     waiting, patience = time.monotonic(), 10 if push_to_talk else 5
     if push_to_talk:
         _ear.finish.clear()
@@ -529,6 +561,10 @@ def listen(push_to_talk=False):
             _ear.reading = True
             try:
                 text = transcribe(sound) if sound else ""
+                if text:
+                    last_sound, by_you = sound, who.is_you(sound)
+                    if not (push_to_talk or named(text)) and who.said_his_name(sound) > .3:       # he was called, but it was written as "Travis"
+                        text = f"Jarvis, {text}"
                 if over and not push_to_talk:
                     text = over_him(text, over)
                 if _UNFINISHED.search(text) and not push_to_talk:

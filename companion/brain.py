@@ -189,6 +189,10 @@ class Brain:
                 if self.voice.clear_order(text):
                     self.tell("line", {"text": "If that was for me, start with Jarvis."})
                 return
+            if self.voice.not_for_others(text):
+                print("[IGNORED] Somebody else's voice asked for something private")
+                self.tell("line", {"text": "That didn't sound like you, so I left it. Use the talk key, or type it."})
+                return
             followup = not (self.voice.pressed or self.voice.named(text))
         if own:
             self._log("user", text)

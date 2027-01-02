@@ -25,6 +25,7 @@ except Exception as _router_error:
 from actions import *
 import checker
 import deep_research
+import agent
 import hands
 import inbox
 import long_memory
@@ -39,6 +40,7 @@ import jarvis_events
 import instance
 from control import clear_cancel, is_cancelled, request_cancel, shutdown_event
 import job_status
+import learned
 import tasks
 import voice
 from smart_messages import (
@@ -626,6 +628,9 @@ def execute(command):
         print(f"[CONTROL] Bare {command} received; shutting down JARVIS")
         force_shutdown()
         return
+    if name := learned.find(command):
+        learned.run(name, speak_and_ui)
+        return
     if name := workflow_manager.find(command):
         jarvis_events.emit("intent", name="workflow")
         run_workflow(name)
@@ -714,6 +719,9 @@ def execute(command):
         return
     if intent == "office":
         office.work(original_command, speak_and_ui)
+        return
+    if intent == "agent":
+        agent.run(original_command, speak_and_ui)
         return
     if intent == "hands":
         hands.work(original_command, speak_and_ui)

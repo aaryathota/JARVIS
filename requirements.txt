@@ -40,6 +40,7 @@ python-dotenv>=1.0.0
 pytz>=2023.3
 pyperclip>=1.8          # "explain this code", "translate this"
 opencv-python>=4.8      # QR codes
+sherpa-onnx>=1.12       # tells your voice from others (its model goes in voices/, see README)
 black>=24.0             # "format this code"
 
 # Desktop robot (JARVIS.pyw)

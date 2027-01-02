@@ -10,7 +10,7 @@ from datetime import datetime
 import config
 import tasks
 
-CAN = ("open apps, files and websites, write and change Word documents and Excel sheets, control windows, tabs, sound and music (Spotify), search the web and YouTube, research a topic with sources, "
+CAN = ("do whole jobs of many steps on websites and in programs (agent mode), learn skills the user teaches you, answer from the user's own documents, know the user's voice, open apps, files and websites, write and change Word documents and Excel sheets, control windows, tabs, sound and music (Spotify), search the web and YouTube, research a topic with sources, "
        "look at the screen when asked, read PDFs, Word, CSV and pictures you drop on him, check the Gmail inbox and write emails you confirm, "
        "set reminders, alarms, calendar events, to-dos and expenses, give weather, news, directions and a daily briefing, run workflows and "
        "focus time, write code, start projects and simple websites, make and upload YouTube Shorts, remember facts, play small games")

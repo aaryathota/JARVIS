@@ -115,7 +115,7 @@ def _brief(_, low, say):
     now = datetime.now()
     parts = [f"It's {now:%A}, {now.day} {now:%B}."]
     for part in (get_weather, lambda: _today(calendar_manager, now), lambda: _todo(todo_manager),
-                 lambda: job_status.describe() or clip_plan.today_line(), lambda: "In the news: " + "; ".join(h["title"] for h in headlines(count=2)) + "."):
+                 lambda: "Don't forget: " + "; ".join(f"{day}, {text}" for day, text in due) if (due := long_memory.due(3)) else "", lambda: job_status.describe() or clip_plan.today_line(), lambda: "In the news: " + "; ".join(h["title"] for h in headlines(count=2)) + "."):
         try:
             parts.append(part())
         except Exception as e:                              # one missing part must not stop the rest

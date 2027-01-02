@@ -19,8 +19,8 @@ python -m venv .venv
 copy .env.example .env
 ```
 
-Everything he uses then sits in this folder: about 1.6 GB of packages in `.venv`, and his ears and voice (800 MB) in `voices`. Without a `.venv` folder
-he uses the packages of your normal Python. Neither folder is in git, and a moved `.venv` has to be made again.
+Everything he uses then sits in this folder: about 1.4 GB of packages in `.venv`, his ears and voice (860 MB) in `voices`, and the agent's hands (200 MB) in `tools`. Without a `.venv` folder
+he uses the packages of your normal Python. None of these folders is in git, and a moved `.venv` has to be made again.
 
 Run `install_hotkey.bat` once to add JARVIS to the Start Menu and desktop, then press **Ctrl+Alt+J** or double-click the icon. You can also
 double-click `JARVIS.pyw`. For the terminal version without the robot, run `.venv\Scripts\python main.py`.
@@ -106,11 +106,42 @@ is done" for its progress, which is an estimate until the upload itself.
 Vera checks answers to hard questions, research reports (against their sources), code and websites before you get them. She is a second AI, so
 she catches many mistakes, not all.
 
+### Whole jobs: agent mode
+
+"Find three laptops under 60000 on Amazon and put them in an Excel sheet": he plans the steps himself, in a Chrome of his own (not signed in
+anywhere, separate from yours) and in the programs on your screen. Say "agent mode: ..." to be sure he does it this way. It needs Claude.
+
+- Sending, submitting, deleting, signing and the like wait for your typed yes. The button's real name on the page decides, not what the AI calls it
+- He refuses to pay, type passwords or codes, open banks and wallets, use PowerShell or the registry, or reach this PC's own network
+- After he has read one of your files or memories for a job, opening a new website needs your yes too. "Stop" ends the job at once
+
+These rules catch a lot, not everything: a web page can still mislead him, so read what he asks before you type yes. To install his hands:
+
+```bash
+npm install --prefix tools/browser --ignore-scripts @playwright/mcp@0.0.88
+set UV_TOOL_DIR=tools\windows&& set UV_TOOL_BIN_DIR=tools\windows\bin&& uv tool install windows-mcp==0.9.1
+```
+
+### Skills you teach him
+
+- "When I say movie night, open Netflix and set the volume to 40", or "learn a skill called weekly report" and then the steps one by one
+- "Watch me and learn", do it yourself, then "Jarvis, I'm done". He notes windows and the names of what you click, never what you type, and nothing in private windows
+- After a whole job: "save that as laptop hunt". Then just say the name. "What skills do you have", "forget the skill movie night"
+
+### Your own files
+
+"Learn my files" once: he reads the PDF, Word, text and CSV files in Desktop, Documents and Downloads and keeps their passages in `files.db` on this PC.
+Then "what do my notes say about databases?". Only the few closest passages go to the AI. Files and passages that look like secrets are left out.
+"Forget my files" deletes it all.
+
 ### What he remembers of the conversation
 
 "Open YouTube", then "search best anime fights", then "play the second one": it all happens in the same tab, if that tab is the visible one in
 its window. "Open the website you just made", "it doesn't run, check again", "what did you just do" and "do that again" work too. He builds a
 website or project only when you clearly order it. Everything you said is also in `jarvis.db`, so "what did I ask you about laptops last week?" works.
+
+Facts are found by meaning ("my pet" finds "my dog is called Bruno"), and by the people they name. Promises and exams keep their day:
+"I told Raj I'd send the logo by Friday", then "what do I owe people?". What is due soon is in your briefing too.
 
 ### His voice
 
@@ -131,6 +162,19 @@ text on your PC, with no daily limit. Only a sentence for him that it is unsure 
 
  While he talks, Windows takes his own voice out of the microphone sound, and "stop" is
 recognised on your PC, so he goes quiet before you finish. If your microphone can't do that, press Ctrl+Alt+J: he goes quiet and to sleep.
+
+"Learn my voice" teaches him to tell you from others: he keeps a voiceprint (numbers, no sound) in `voices/who`. Somebody else can then still ask for the
+weather, but not for your mail, files or memories. It is a convenience, not a lock: a recording of you would pass. "Forget my voice" removes it.
+
+Three small models do this and the search by meaning; without them he goes by words only:
+
+```bash
+.venv\Scripts\python -c "from huggingface_hub import snapshot_download as d; d('sentence-transformers/all-MiniLM-L6-v2', local_dir='voices/meaning', allow_patterns=['tokenizer.json','onnx/model_quint8_avx2.onnx'])"
+curl -L --create-dirs -o voices/who/speaker.onnx "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_CAM++.onnx"
+```
+
+For his name when it is misheard, put `hey_jarvis_v0.1.onnx`, `embedding_model.onnx` and `melspectrogram.onnx` from the
+[openWakeWord release](https://github.com/dscripka/openWakeWord/releases/tag/v0.5.1) in `voices/wake` (the models are for non-commercial use).
 
 ## Keys and accounts
 

@@ -34,7 +34,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 ROBOT = ("sleep", "quiet", "unquiet", "tag", "come", "roam", "home", "trick", "feeling", "status", "agents", "agents_home", "centre", "settings", "memory")
 # the intents whose command may be put in clearer words
-_CLEARER = {"open_website", "play_music", "directions", "weather", "news", "restaurant", "hands", "chat"}
+_CLEARER = {"open_website", "play_music", "directions", "weather", "news", "restaurant", "hands", "agent", "chat"}
 SURE = 0.7               # below this a second AI is asked
 
 # intent -> one-line description the model sees. Names match the handlers in main.py.
@@ -85,6 +85,8 @@ INTENTS = {
                    "NOT for 'close the door' or 'stop the music'.",
     "hands": "Work in the programs on the user's screen: arrange, minimise or resize windows, click or fill in something in the app or page in front, "
              "write a note or take notes in Notepad, draw something in Paint, or do several such steps in a row.",
+    "agent": "A whole job of several steps that needs real websites, or websites and files together, done for the user from start to finish: compare products or prices and list them, "
+             "find flights, hotels, jobs or courses that fit, collect things from sites into Excel, fill in an online form. Not one simple step, and not a plain question.",
     "office": "Write or change something in Microsoft Word or Excel: a document, letter, report, spreadsheet, budget, table, formula or chart.",
     "robot": "About JARVIS himself, the little robot on the screen. target = exactly one of: " + ", ".join(ROBOT) + ". tag = any chasing or hiding game with him; "
              "sleep = he should rest or stop listening for now; quiet = he should talk less.",
@@ -193,7 +195,7 @@ JSON fields:
 
   "reply": only for "chat" when "hard" is false and "search" is "": your answer as JARVIS, read aloud: one to three plain sentences, warm, clever and
       a little playful, no Markdown. Never say you opened, made, sent or did something. Otherwise ""
-  "remember": a lasting fact the user just stated about themselves (name, family, work, study, likes, dislikes, goals, habits, possessions), as one short
+  "remember": a lasting fact the user just stated about themselves (name, family, work, study, likes, dislikes, goals, habits, possessions), or a promise, exam or deadline of theirs with its day, as one short
       sentence starting with "The user". Not moods, plans for today, commands or questions. Otherwise ""
 
 RULES for "open_browser" (be strict - opening a tab is disruptive):
