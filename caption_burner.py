@@ -306,7 +306,7 @@ def burn_ass(video_path, ass_text, out_path):
                 "-c:a", "copy",
                 os.path.abspath(out_path),
             ]
-            r = subprocess.run(cmd, cwd=tmp, capture_output=True, text=True, timeout=encode_timeout)
+            r = subprocess.run(cmd, cwd=tmp, creationflags=subprocess.BELOW_NORMAL_PRIORITY_CLASS, capture_output=True, text=True, timeout=encode_timeout)
             if r.returncode == 0 and os.path.exists(out_path) and os.path.getsize(out_path) > 0:
                 return True
             say(f"[CAPTION BURN] {encoder} failed, trying next: {r.stderr[-200:]}")

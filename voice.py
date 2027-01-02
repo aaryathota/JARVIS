@@ -130,6 +130,7 @@ class _Ear:
         self.clear = True                             # echo cancellation works: keep listening while he talks
         self.spotter = None
         self.held = False                             # he paused, because you may be interrupting him
+        self.held_at = 0
         self.false_alarms = 0                         # pauses in a row for nothing, such as his own echo
 
     def want(self, seconds, forced=False):
@@ -194,7 +195,8 @@ class _Ear:
                 continue
             phrase.append(data)
             over = over or utils.SPEAKING and utils.saying
-            self.held = self.held or bool(over) and spoken >= 20 and self.false_alarms < 3      # his echo gets through for up to .6 s (measured)
+            if not self.held and over and spoken >= 20 and self.false_alarms < 3:      # his echo gets through for up to .6 s (measured)
+                self.held, self.held_at = True, time.monotonic()
             if utils.SPEAKING and count % 6 == 0 and not re.search(r"\b(?:stop|shut|quiet)\b", utils.saying, re.I):     # his own words: let Whisper decide
                 self.spotter = self.spotter or stop_word.Spotter(hush)
                 self.spotter.check(b"".join(phrase[-70:]))
@@ -313,7 +315,7 @@ def over_him(text, saying=None):
         print("[MIC] You interrupted him")
         if asked:                                     # an early answer to his question: the task needs it, and its next words
             answering = time.monotonic()
-            utils.stop_speaking()
+            utils.cut()
         else:
             utils.give_way()
     return text
@@ -357,15 +359,18 @@ def hearing():
     return _ear.hearing or _ear.reading
 
 
+PATIENCE = 2.5                                        # a command is said by then; a video or a chat in the room goes on for minutes
+
+
 def _let_them_finish():
     """Two tasks at once: an answer must not talk over the next command"""
-    limit = time.monotonic() + 8
+    limit = time.monotonic() + PATIENCE
     while _ear.hearing and time.monotonic() < limit:
         time.sleep(.03)
 
 
 utils.before_speaking = _let_them_finish
-utils.hold = lambda: _ear.held and _ear.wanted() and (hearing() or not _ear.phrases.empty())
+utils.hold = lambda: _ear.held and time.monotonic() - _ear.held_at < PATIENCE and _ear.wanted() and (hearing() or not _ear.phrases.empty())
 
 
 # ------------------------------------------------------------------------------------------ sound to text

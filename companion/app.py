@@ -4,6 +4,7 @@ Everything they report goes into a plain queue that the main thread empties into
 Qt, not even to emit a signal: doing that from several threads is what crashed him.
 """
 
+import ctypes
 import json
 import math
 import os
@@ -136,6 +137,10 @@ class Companion(QObject):
         self.slow.start()
         self.robot.show()
         self.robot.js("gesture", "stretch")
+        handle = ctypes.WinDLL("kernel32")
+        handle.GetCurrentProcess.restype, handle.SetPriorityClass.argtypes = ctypes.c_void_p, (ctypes.c_void_p, ctypes.c_uint)
+        handle.SetPriorityClass(handle.GetCurrentProcess(), 0x8000)       # above normal: his voice was 4 times slower while a video rendered. Programs he starts stay normal
+        threading.Thread(target=lambda: __import__("screen_reader"), name="imports", daemon=True).start()      # not in the window thread: that stood still for .7 s
         sys.setswitchinterval(.001)                   # drawing waits at most 1 ms for the other threads, so he moves evenly while he works
         self.brain.start(run_plan)
 
@@ -505,10 +510,10 @@ class Companion(QObject):
         """Do not disturb, or your focus time"""
         return self.settings["quiet"] or self.focusing
 
-    def _speak(self, text):
+    def _speak(self, text, chatter=False):
         if self.ready:
             import utils
-            threading.Thread(target=utils.speak, args=(text,), name="persona", daemon=True).start()
+            threading.Thread(target=utils.speak, args=(text, chatter), name="persona", daemon=True).start()
 
     def persona(self, kind, aloud=False):
         """One of his own lines: shown in the bubble, and spoken only when he greets you"""
@@ -518,7 +523,7 @@ class Companion(QObject):
         self.bubble_say(text)
         self.push("line", text)
         if aloud:
-            self._speak(text)
+            self._speak(text, True)
 
     # ------------------------------------------------------------ robot, bubble
     def show_mood(self):
@@ -887,7 +892,7 @@ class Companion(QObject):
             self.robot.js("gesture", found[0])
             self.bubble_say(found[1])
             self.push("line", found[1])
-            self._speak(found[1])
+            self._speak(found[1], True)
 
     def _watch_job(self):
         status = sys.modules.get("job_status")

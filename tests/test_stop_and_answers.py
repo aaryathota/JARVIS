@@ -30,6 +30,7 @@ def talking(monkeypatch):
     monkeypatch.setattr(utils, "SPEAKING", True)
     monkeypatch.setattr(utils, "saying", "Your storage is full")
     monkeypatch.setattr(utils, "stop_speaking", stop)
+    monkeypatch.setattr(utils, "cut", stop)
     return hushed
 
 
@@ -87,7 +88,7 @@ def test_a_sentence_you_paused_in_stays_one_command(mic, monkeypatch):
 
 
 def test_muting_while_he_waits_for_you_lets_him_go_on(mic):
-    voice._ear.held, voice._ear.until = True, time.monotonic() + 5
+    voice._ear.held, voice._ear.held_at, voice._ear.until = True, time.monotonic(), time.monotonic() + 5
     voice._ear._put(b"", True)
     assert utils.hold()
     voice.MUTED = True
@@ -130,6 +131,56 @@ def test_talking_over_a_task_silences_its_next_lines_but_not_its_work(monkeypatc
     task.quiet = 0
     utils.speak("Your report is ready")
     assert said == ["Your report is ready"]
+
+
+@pytest.fixture
+def aloud(monkeypatch):
+    """What was said to the end, and what was cut off; each sentence takes .3 s"""
+    done, off = [], []
+
+    def say(text, voice, rate, volume, stopped, hold, on_word):
+        until = time.monotonic() + .3
+        on_word()
+        while time.monotonic() < until and not stopped():
+            time.sleep(.01)
+        (off if stopped() else done).append(text)
+        return True
+    monkeypatch.setattr(natural_voice, "chosen", lambda _: "x")
+    monkeypatch.setattr(natural_voice, "say", say)
+    monkeypatch.setattr(utils, "before_speaking", lambda: None)
+    monkeypatch.setattr(utils, "may_speak", lambda: True)
+    monkeypatch.delenv("JARVIS_SILENT", raising=False)
+    return types.SimpleNamespace(done=done, off=off)
+
+
+def _say(*args):
+    thread = threading.Thread(target=utils.speak, args=args)
+    thread.start()
+    time.sleep(.06)
+    return thread
+
+
+def test_talking_over_one_answer_keeps_the_others(aloud):
+    threads = [_say("the news"), _say("your report is ready")]
+    utils.give_way()
+    [t.join(3) for t in threads]
+    assert aloud.off == ["the news"] and aloud.done == ["your report is ready"]
+
+
+def test_small_talk_never_delays_an_answer(aloud):
+    threads = [_say("I'm bored", True), _say("It's nine o'clock"), _say("hum", True)]
+    [t.join(3) for t in threads]
+    assert aloud.off == ["I'm bored"] and aloud.done == ["It's nine o'clock"]
+
+
+def test_a_video_in_the_room_does_not_keep_him_quiet(mic, monkeypatch):
+    monkeypatch.setattr(voice, "PATIENCE", .2)
+    monkeypatch.setattr(voice._ear, "hearing", True)
+    voice._ear.held, voice._ear.held_at, voice._ear.until = True, time.monotonic(), time.monotonic() + 5
+    assert utils.hold()
+    began = time.monotonic()
+    voice._let_them_finish()
+    assert time.monotonic() - began < 1 and not utils.hold()
 
 
 def test_he_pauses_while_you_talk_over_him(mic, talking, monkeypatch):

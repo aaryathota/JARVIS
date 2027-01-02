@@ -112,7 +112,7 @@ def say(text, voice, rate, volume, stopped, hold, on_word):
             for piece in pieces(text):
                 if over.is_set():
                     return
-                put((_sound(piece, voice, speed), len(piece.split())))
+                put(_sound(piece, voice, speed))
         except Exception as e:
             print(f"[VOICE] {type(e).__name__}: {str(e)[:120]}")
         put(None)
@@ -123,7 +123,7 @@ def say(text, voice, rate, volume, stopped, hold, on_word):
         with playing:
             # this one always leads to the speakers or headset in use, also after you plug one in
             device = next(n for n, d in enumerate(sd.query_devices()) if d["max_output_channels"] and "Sound Mapper" in d["name"])
-            with sd.OutputStream(RATE, device=device, channels=1, dtype="float32", blocksize=CHUNK, latency=.06) as out:
+            with sd.OutputStream(RATE, device=device, channels=1, dtype="float32", blocksize=CHUNK, latency=.12) as out:
                 silence = np.zeros((CHUNK, 1), np.float32)
                 while True:
                     try:
@@ -135,16 +135,17 @@ def say(text, voice, rate, volume, stopped, hold, on_word):
                         continue
                     if sound is None:
                         return started                       # leaving the stream lets the last words play out
-                    samples, words = sound
+                    samples = sound
                     samples = np.append(samples * volume, np.zeros(-len(samples) % CHUNK, np.float32)).reshape(-1, CHUNK, 1)
-                    each = max(1, len(samples) // max(1, words))
+                    loud = np.sqrt((samples ** 2).mean(axis=(1, 2)))
+                    opens = loud >= loud.mean() * .9               # his mouth opens with the loud parts, not by the clock
                     for n, chunk in enumerate(samples):
                         while hold() and not stopped():
                             out.write(silence)
                         if stopped():
                             out.abort()
                             return True
-                        if n % each == 0:
+                        if opens[n] and (n == 0 or not opens[n - 1] or n % 8 == 0):
                             on_word()
                         out.write(chunk)
                         started = True

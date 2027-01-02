@@ -170,7 +170,7 @@ def create_video_clip(input_video, start_time, duration=45, output_path=None, ve
             ]
         
         cmd = [os.path.abspath(c) if c in (input_video, output_path) else c for c in cmd]
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=max(300, int(duration * 4)),
+        result = subprocess.run(cmd, creationflags=subprocess.BELOW_NORMAL_PRIORITY_CLASS, capture_output=True, text=True, timeout=max(300, int(duration * 4)),
                                 cwd=os.path.dirname(os.path.abspath(ass_path)) if ass_path else None)
         if result.returncode != 0 and encoder != "libx264":
             say(f"[CLIPPER] {encoder} failed, retrying on CPU (libx264)")
@@ -179,7 +179,7 @@ def create_video_clip(input_video, start_time, duration=45, output_path=None, ve
                 cpu.append("libx264" if c == encoder else ("fast" if c == "p4" else c))
             if "-cq" in cpu:
                 cpu[cpu.index("-cq")] = "-crf"
-            result = subprocess.run(cpu, capture_output=True, text=True, timeout=max(300, int(duration * 4)),
+            result = subprocess.run(cpu, creationflags=subprocess.BELOW_NORMAL_PRIORITY_CLASS, capture_output=True, text=True, timeout=max(300, int(duration * 4)),
                                     cwd=os.path.dirname(os.path.abspath(ass_path)) if ass_path else None)
         
         if result.returncode == 0 and os.path.exists(output_path):

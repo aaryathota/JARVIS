@@ -17,6 +17,8 @@ SPEAKING = False                                   # True while sound is coming 
 speaker = None                                     # the task that is talking, if a task is
 VOICE = {"on": True, "id": "", "rate": 220, "volume": 1.0}     # the robot's settings change these
 _hushed = 0                                        # counts the times you said stop
+_now = _cut = None                                 # the sentence being said; the one that was cut off for something better
+_chatting = False                                  # that sentence is only his own chatter
 saying = ""                                        # what he is reading out, or read out last
 ended = -99                                        # when he stopped talking
 
@@ -38,8 +40,14 @@ def hold():
 def give_way():
     """You started talking about something: he leaves the rest unsaid, and the task that was talking goes on quietly"""
     if speaker:
-        speaker.quiet = time.monotonic() + 3
-    stop_speaking()
+        speaker.quiet = time.monotonic() + 1       # long enough for the rest of a list, not for its result
+    cut()
+
+
+def cut():
+    """End this sentence only; what other tasks are waiting to say still comes"""
+    global _cut
+    _cut = _now
 
 
 def stop_speaking():
@@ -57,7 +65,7 @@ def _for_the_ear(text):
     return re.sub(r"[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F]", "", text)
 
 
-def speak(text):
+def speak(text, chatter=False):
     """SYNCHRONOUS speech output - waits for audio to complete"""
     if not text or text.strip() == "":
         return
@@ -77,24 +85,42 @@ def speak(text):
 
     # Scheduled/daily runs set JARVIS_SILENT=1: log only, never talk out loud
     if os.getenv("JARVIS_SILENT", "").lower() in ("1", "true", "yes") or not VOICE["on"] or not may_speak():
+        print("[VOICE] Shown, not said: he is asleep, in do not disturb, or his voice is off")
         return
     if task and time.monotonic() < task.quiet:
-        return                                     # the next lines of something you talked over: shown, not said
+        print("[VOICE] Shown, not said: you talked over this")
+        return
+    asked = time.monotonic()
+    if chatter and SPEAKING:
+        return                                     # small talk never waits in line: by then it is stale
+    if _chatting and not chatter:
+        cut()                                      # and a real answer doesn't wait for it
     natural = natural_voice.chosen(VOICE["id"])
     
     def speak_sync():
         """Run speech synchronously in a worker thread"""
-        global SPEAKING, speaker, saying, ended
+        global SPEAKING, speaker, saying, ended, _now, _chatting
+        me = object()
+        stopped = lambda: _hushed != mine or _cut is me
+        sounding = []
+
+        def sound_on():
+            """The first sound is there: only now does his mouth move"""
+            if not sounding:
+                sounding.append(1)
+                jarvis_events.emit("speaking", on=True)
+                if time.monotonic() - asked > 2.5:
+                    print(f"[VOICE] Late: {time.monotonic() - asked:.1f} s until the first word")
+            jarvis_events.emit("word")
         try:
             with engine_lock:  # Ensure only one speech at a time
                 before_speaking()
                 if _hushed != mine or task and task.cancel.is_set():
                     return
                 try:
-                    SPEAKING, speaker, saying = True, task, text
-                    jarvis_events.emit("speaking", on=True)
-                    if natural and natural_voice.say(_for_the_ear(text), natural, VOICE["rate"], VOICE["volume"], lambda: _hushed != mine,
-                                                     lambda: hold(), lambda: jarvis_events.emit("word")):
+                    SPEAKING, speaker, saying, _now, _chatting = True, task, text, me, chatter
+                    if natural and natural_voice.say(_for_the_ear(text), natural, VOICE["rate"], VOICE["volume"], stopped,
+                                                     lambda: hold(), sound_on):
                         return
 
                     # Create fresh engine for each speech (more reliable)
@@ -111,9 +137,9 @@ def speak(text):
                         pass
 
                     def on_word(name=None, location=0, length=0):
-                        if _hushed != mine:
+                        if stopped():
                             eng.stop()
-                        jarvis_events.emit("word")
+                        sound_on()
                     eng.connect('started-word', on_word)
                     
                     print("[SPEAK] Playing audio NOW...")
@@ -129,7 +155,7 @@ def speak(text):
                     print(f"[SPEAK ERROR] {type(e).__name__}: {e}")
                     sys.stdout.flush()
                 finally:
-                    SPEAKING, speaker, ended = False, None, time.monotonic()
+                    SPEAKING, speaker, ended, _chatting = False, None, time.monotonic(), False
                     jarvis_events.emit("speaking", on=False)
         except Exception as e:
             print(f"[SPEAK LOCK ERROR] {e}")
