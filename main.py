@@ -45,7 +45,14 @@ import jarvis_events
 import instance
 from control import clear_cancel, is_cancelled, request_cancel, shutdown_event
 import job_status
+import analytics
+import clients
+import critic
 import learned
+import phone
+import quiz
+import selfcheck
+import site_test
 import tasks
 import voice
 from smart_messages import (
@@ -544,6 +551,8 @@ def execute(command):
     if name := learned.find(command):
         learned.run(name, speak_and_ui)
         return
+    if any(part.handle(original_command, speak_and_ui) for part in (selfcheck, critic, site_test, clients, quiz, phone, analytics)):
+        return
     # before apps and windows: "open Smart Search" is the project he built, and "draw a login screen in Figma" isn't for Paint
     if sending.handle(original_command, speak_and_ui) or images.handle(original_command, speak_and_ui) or hands.said_app(original_command, speak_and_ui) or builder.handle(original_command, speak_and_ui) or designer.handle(original_command, speak_and_ui):
         return
@@ -639,6 +648,20 @@ def execute(command):
         original_command, command = meant, meant.lower()
     if intent == "robot":
         jarvis_events.emit("own", name=target, text=command)
+        return
+    if intent in ("self_check", "critic", "site_test", "clients", "quiz", "phone"):      # said in a way those didn't recognise themselves
+        if intent == "self_check":
+            selfcheck.handle("what went wrong yesterday" if "yesterday" in command else "what went wrong today", speak_and_ui)
+        elif intent == "critic":
+            critic.review(original_command, speak_and_ui)
+        elif intent == "site_test":
+            site_test.run(target, speak_and_ui)
+        elif intent == "quiz":
+            quiz.handle(f"quiz me on {target}" if target else "quiz me", speak_and_ui)
+        elif intent == "clients":
+            speak("I didn't catch that for your client list. Say it like: Nina owes me 5000 by Friday, I promised Nina the mockup by Monday, or who do I need to follow up with?")
+        else:
+            speak("Say connect my phone, or send a file to my phone.")
         return
     if intent == "office":
         office.work(original_command, speak_and_ui)
@@ -1745,6 +1768,7 @@ def start_services(run_plan=True):
             print(f"[DASHBOARD WARNING] Could not start dashboard: {e}")
     desktop_control.on_failed = lambda name: speak_and_ui(
         f"{name} didn't open. If it doesn't open from the Start menu either, it needs reinstalling.")
+    phone.start()                                              # only if you paired one
     desktop_control.warm_up()                                  # installed-app list
     if ROUTER_AVAILABLE:                                       # connect to the AI before the first command
         threading.Thread(target=intent_router.warm_up, name="router-warm-up", daemon=True).start()

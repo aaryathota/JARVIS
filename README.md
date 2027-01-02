@@ -153,6 +153,27 @@ Later: "make the heading bigger in my design", "change the green to blue in the 
 - He can only touch designs he made and files you gave the link of. Each job takes up to 7 drawing calls to Figma; Figma's free plan has a small number of calls a month
 - He has no photos: he leaves marked frames for them
 
+### For your work and studies
+
+- *Design critic:* "review this design" (the Figma window or the page in front) or "review my portfolio website". He names the 3 to 5 worst problems; then "fix the first and third", "fix all",
+  or "how do I fix the second". He changes Figma designs and websites he built; for other sites he tells you the fix. A picture of the design goes to the AI
+- *Website tester:* "test my site", "test example dot com", "test localhost 3000". Phone, tablet and desktop: dead links, broken or heavy pictures, text that is cut off or hard to read, errors. The report with
+  screenshots stays in `reports/sites`. Some sites refuse automatic visits
+- *Client desk:* "add client Nina for a cafe website", "Nina owes me 15000 by Friday", "I promised Nina the mockup by Monday", "Nina paid me 5000", "who owes me money",
+  "who do I need to follow up with". He drafts the message and sends it on WhatsApp only after your yes. All of it stays on this PC
+- *Voice quiz:* "quiz me on operating systems", "quiz me from my notes on databases", "quiz me on my mistakes". What you get wrong comes back after 1, 3, 7 and 14 days
+- *Self-check:* "what went wrong today?" He goes through his log, asks what you meant, and remembers it
+- *Shorts that work:* "what works on my Shorts?" With 8 measured Shorts or more he compares length, hooks and sources, and uses it to pick the next clip
+
+### Your phone
+
+"Connect my phone" links a Telegram bot of your own: make one with [@BotFather](https://t.me/BotFather), put its token in `.env` as `TELEGRAM_BOT_TOKEN`, restart him and say it again. He shows a code; send it to the bot.
+Then write "send me the mockup from downloads", "my day", "add task buy milk", "remind me tomorrow at 9 to call Nina", or a question. Or say "send my resume to my phone".
+
+- It works only while JARVIS is open, and only for the one account you paired. Anybody else gets no answer
+- From the phone he can't control the PC, delete anything or write to other people. Files with words like "password" in the name or path, hidden folders and JARVIS's own folder are never sent
+- Messages to Telegram bots aren't end-to-end encrypted. "Disconnect my phone" ends it
+
 ### Skills you teach him
 
 - "When I say movie night open Netflix and set the volume to 40", or only "when I say movie night" and he asks for the steps, or "learn a skill called weekly report" and then the steps one by one
@@ -214,6 +235,7 @@ Fill in `.env` (never commit it). Only the Groq key is needed to start:
 | Setting | For | Where to get it |
 |---|---|---|
 | `GROQ_API_KEY` | Understanding commands, answers, captions | https://console.groq.com/keys |
+| `TELEGRAM_BOT_TOKEN` | The link to your phone (optional) | https://t.me/BotFather |
 | `GEMINI_API_KEY` | Commands and general questions when Groq's limit is used up (optional) | https://aistudio.google.com/apikey, without billing |
 | `EMAIL_SENDER`, `EMAIL_PASSWORD` | Gmail | A Gmail app password, not your normal password |
 | `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` | Playing music | https://developer.spotify.com/dashboard, with redirect URI `http://127.0.0.1:9999/callback` |

@@ -23,14 +23,14 @@ AGENTS = {
     "vera": ("Vera", "checks the others' work", "#aab4cc"),
 }
 _INTENTS = {
-    "scout": "screen reading find_file",
+    "scout": "phone screen reading find_file",
     "dj": "play_music entertainment",
     "tube": "youtube",
-    "sage": "research news weather restaurant events_summary suggestions decision aiml clipboard",
+    "sage": "quiz research news weather restaurant events_summary suggestions decision aiml clipboard",
     "clipper": "daily_clips youtube_shorts clip_live instagram_reels channel_management media progress",
-    "penny": "send_email check_email reminder calendar alerts todo expense memory_save memory_recall communication focus briefing",
+    "penny": "clients send_email check_email reminder calendar alerts todo expense memory_save memory_recall communication focus briefing",
     "dash": "quick hands office design open_website system system_stats directions maps workflow dashboard website_builder project_starter developer typing",
-    "vera": "check",
+    "vera": "check self_check site_test critic",
 }
 _AGENT_OF = {intent: agent for agent, intents in _INTENTS.items() for intent in intents.split()}
 

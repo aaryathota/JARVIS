@@ -89,6 +89,12 @@ INTENTS = {
              "find flights, hotels, jobs or courses that fit, collect things from sites into Excel, fill in an online form. Not one simple step, and not a plain question.",
     "office": "Write or change something in Microsoft Word, Excel or PowerPoint: a document, letter, report, spreadsheet, budget, table, formula, chart, presentation or slide, also its pictures, animations and transitions.",
     "design": "Draw or change a design in Figma: a mockup of a website or app screen. Only if Figma, a mockup or a design made there is meant; a website that should work is website_builder. Never if Paint or Word is named: a drawing in Paint is hands, a document in Word is office.",
+    "self_check": "What went wrong, what JARVIS missed or misheard today or yesterday; checking his own log.",
+    "critic": "Review or criticise a design, Figma page or website that exists: what is wrong with it, feedback on it.",
+    "site_test": "Test a website: broken links, phone size, errors, slow pictures. target = its address or name ('' for the one open now).",
+    "clients": "The user's freelance clients: who to follow up with, who owes money, what was promised to whom by when, adding a client.",
+    "quiz": "Be asked exam or quiz questions aloud to study. target = the subject.",
+    "phone": "Connect or disconnect the user's phone, or send a file to the user's own phone.",
     "robot": "About JARVIS himself, the little robot on the screen. target = exactly one of: " + ", ".join(ROBOT) + ". tag = a chasing game with him; "
              "play = his agents play together or fight: hide and seek, tag, a race, a dance party, ball, a pyramid, a conga line; "
              "sleep = he should rest or stop listening for now; quiet = he should talk less.",
@@ -105,7 +111,7 @@ PASS_COMMAND = {
 }
 # Intents whose handler needs `target` to be the extracted topic / place
 USE_TARGET = {"news", "weather", "suggestions", "make_suggestions", "directions", "restaurant",
-              "project_starter", "robot"}
+              "project_starter", "robot", "site_test", "quiz"}
 # Only these may ever ask for a browser tab
 BROWSER_INTENTS = {"research", "open_website", "suggestions", "make_suggestions"}  # "chat" = spoken answer is enough
 

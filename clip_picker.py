@@ -238,6 +238,9 @@ def pick_viral_moments(info, subtitle_anchor, video_duration, num_clips, clip_se
 
     picks = []
     if units:
+        if "short" in kind.lower():                   # what did best on this channel so far, once there is enough to go by
+            import analytics
+            guidance = f"{guidance}\n{analytics.guidance()}".strip()
         try:
             picks = _ai_rank(shortlist, num_clips, title, min_len, max_len, duration, kind, guidance)
             say(f"[PICKER] AI ranked {len(picks)} moments")
