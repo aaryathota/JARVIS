@@ -23,7 +23,8 @@ def no_limits(monkeypatch):
 # ---------------------------------------------------------------- hearing
 @pytest.mark.parametrize("heard,text", [
     ("Jarvis Stop Jarvis Stop", "Jarvis Stop"), ("Isn't Vera your sub-agent? Isn't Vera your sub-agent? Isn", "Isn't Vera your sub-agent?"),
-    ("no no", "no"), ("open chrome and open spotify", "open chrome and open spotify"), ("play bye bye bye", "play bye bye bye"), ("", "")])
+    ("no no", "no"), ("open chrome and open spotify", "open chrome and open spotify"), ("play bye bye bye", "play bye bye bye"), ("T-T-T-T-T-T-T-T-T", ""),
+    ("Athens my son and my son and my son and my son and my son", ""), ("", "")])
 def test_a_sentence_written_twice_is_heard_once(heard, text):
     assert voice._once(heard) == text
 
@@ -190,3 +191,26 @@ def test_a_long_sheet_is_read_to_its_end_and_copied_formulas_once():
     assert not cut and text.startswith("C1:C50 = =B1*2 (copied down)") and "row 50: A=n50 | B=50" in text and text.count("*2") == 1
     text, cut = office._cells_of(sheet(900))
     assert cut and "row 900:" in text and "row 400:" not in text
+
+
+def test_a_pause_after_for_and_misheard_hey():
+    assert voice._UNFINISHED.search("Hey Jarvis search steam for") and not voice._UNFINISHED.search("Jarvis open steam")
+    assert voice._tidy("Here's Jarvis, search Steam for") == "Hey Jarvis search Steam for" and voice._tidy("Here's the plan.") == "Here's the plan"
+    assert voice._tidy("Can you draw me a nail website on Pint?") == "Can you draw me a nail website on Paint"
+
+
+@pytest.mark.parametrize("reply,claims", [("Searching Steam for you now.", True), ("Sure! I'm opening Spotify for you.", True), ("Okay, let me look that up for you.", True),
+                                          ("Playing chess trains your memory.", False), ("The sun is a star.", False), ("Search engines index pages now and then.", False)])
+def test_he_never_claims_work_he_did_not_do(reply, claims):
+    import main
+    assert bool(main._CLAIMS.match(reply)) == claims
+
+
+def test_the_words_he_offered_need_no_name(monkeypatch):
+    for name, value in (("pressed", False), ("began", 130), ("attended", 0), ("called", 0)):
+        monkeypatch.setattr(voice, name, value)
+    monkeypatch.setattr(voice.utils, "saying", "The top result is Zhong Kui, by IGN. Say play the first one to watch it.")
+    monkeypatch.setattr(voice.utils, "ended", 110)
+    assert voice.for_him("Play the first one") and not voice.for_him("Play the second one") and not voice.for_him("Please come to me")
+    monkeypatch.setattr(voice.utils, "ended", 50)
+    assert not voice.for_him("Play the first one")

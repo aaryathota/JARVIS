@@ -10,6 +10,7 @@ import queue
 import re
 import threading
 import time
+import traceback
 import wave
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -49,6 +50,7 @@ except Exception:
 LISTENING_ACTIVE = True
 typed = queue.Queue()                # text typed to the robot; listen() returns it as if it was spoken
 
+_importing = threading.Lock()           # two threads importing faster_whisper at once lock each other out
 RATE, BLOCK = 16000, 512             # 32 ms of sound, the size the speech detector wants
 BEFORE = 18                          # blocks kept from before the voice was noticed (0.6 s)
 SILENCE, SHORT_SILENCE = 17, 26      # blocks of quiet that end a phrase; longer after one or two words ("Jarvis...")
@@ -72,7 +74,8 @@ class _Detector:
     def __init__(self):
         self.recent, self.noise, self.model = deque(maxlen=20), 120.0, None
         try:
-            from faster_whisper.vad import get_vad_model
+            with _importing:
+                from faster_whisper.vad import get_vad_model
             self.model = get_vad_model()
         except Exception as e:
             print(f"[MIC] Speech detector not available ({type(e).__name__}), using loudness instead")
@@ -150,7 +153,8 @@ class _Ear:
                     jarvis_events.emit("mic", open=True)
                     self._hear(source.stream, detector)
             except Exception as e:
-                print(f"[MIC] {type(e).__name__}: {str(e)[:80]}")       # unplugged or busy: try again, without spinning
+                where = traceback.extract_tb(e.__traceback__)[-1]
+                print(f"[MIC] {type(e).__name__}: {str(e)[:80]} ({os.path.basename(where.filename)}:{where.lineno})")       # unplugged or busy: try again, without spinning
                 self.clear = not self.clear           # the other way to open it
                 time.sleep(1)
             finally:
@@ -256,6 +260,8 @@ def for_him(text):
         if len(words) < 3:
             called = time.monotonic()
         return True
+    if len(words) > 1 and began - utils.ended < 45 and f" say {' '.join(words)} " in f" {' '.join(_words(utils.saying))} ":
+        return True                                   # the very words he just offered: "Say play the first one to watch it"
     return began - max(attended, called) < FOLLOW_UP and not _MANNERS.fullmatch(" ".join(words))
 
 
@@ -320,6 +326,8 @@ def _tidy(text):
     """Whisper writes sentences; commands are matched without punctuation ('at 6.30.' -> 'at 6:30')"""
     text = re.sub(r"\b(at|by|to|till|until|from|for|around|before|after) (1?\d|2[0-3])\.([0-5]\d)\b", r"\1 \2:\3", text.strip(), flags=re.I)
     text = re.sub(r"\b(?:j[aeo]+r?v[iaeo]+[sz]h?|jarvi)\b", "Jarvis", text, flags=re.I)
+    text = re.sub(r"^(?:here'?s|here is|he'?s|hay|a)[, ]+(?=Jarvis\b)", "Hey ", text, flags=re.I)
+    text = re.sub(r"\b((?:draw|sketch)\b.* (?:on|in|with)(?: ms| microsoft)?) (?:pint|paints|pain|point)\b", r"\1 Paint", text, flags=re.I)
     text = re.sub(r"\bclod\b", "Claude", text, flags=re.I)
     text = re.sub(r"[,!?;…\"]+|\.+(?=\s|$)", " ", text.replace("’", "'"))
     return " ".join(text.split())
@@ -335,7 +343,8 @@ def load():
     global _whisper
     if _whisper is None and os.path.exists(os.path.join(_FILES, "model.bin")):
         try:
-            from faster_whisper import WhisperModel
+            with _importing:
+                from faster_whisper import WhisperModel
             model = WhisperModel(_FILES, device="cpu", compute_type="int8", cpu_threads=6)
             whole, model.seconds = model.encode, 30
             # it is made for 30 s of sound, mostly silence here: leaving that out makes it about five times quicker
@@ -348,7 +357,9 @@ def load():
 
 
 def _once(text):
-    """Whisper sometimes writes a short sentence twice"""
+    """Whisper sometimes writes a short sentence twice, and noise as one thing over and over"""
+    if re.search(r"(\b\w{1,12}\W+)\1{4}", text + " ") or re.search(r"(\b(?:[\w']+\W+){2,5})\1{2}", text + " ", re.I):
+        return ""
     words = [re.sub(r"[^\w']", "", w) for w in text.lower().split()]
     for n in range(1, len(words) * 2 // 3 + 1):
         if all(word == words[i % n] or i == len(words) - 1 > n and words[i % n].startswith(word) for i, word in enumerate(words)):
@@ -422,7 +433,7 @@ def transcribe(sound):
 
 
 # ------------------------------------------------------------------------------------------ for the rest of JARVIS
-_UNFINISHED = re.compile(r"\b(?:my|your|our|the|an?|to|of|and|or|but|because|if)$", re.I)
+_UNFINISHED = re.compile(r"\b(?:my|your|our|the|an?|to|of|and|or|but|because|if|for|in|on|with|from|about|into|at|by|search|called|named)$", re.I)
 
 
 def _the_rest():

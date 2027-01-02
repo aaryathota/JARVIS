@@ -26,7 +26,7 @@ SEARCH = {
     "amazon": "https://www.amazon.in/s?k=", "flipkart": "https://www.flipkart.com/search?q=", "reddit": "https://www.reddit.com/search/?q=",
     "github": "https://github.com/search?q=", "spotify": "https://open.spotify.com/search/", "netflix": "https://www.netflix.com/search?q=",
     "wikipedia": "https://en.wikipedia.org/w/index.php?search=", "twitter": "https://x.com/search?q=",
-    "pinterest": "https://www.pinterest.com/search/pins/?q=", "maps": "https://www.google.com/maps/search/",
+    "pinterest": "https://www.pinterest.com/search/pins/?q=", "steam": "https://store.steampowered.com/search/?term=", "instagram": "https://www.instagram.com/explore/search/keyword/?q=", "maps": "https://www.google.com/maps/search/",
 }
 FRESH = 5 * 60                      # seconds a site he opened stays the one you mean
 

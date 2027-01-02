@@ -610,6 +610,11 @@ SUBJECT: [write subject here]
 # -----------------------
 # MAIN EXECUTION (AI BRAIN)
 # -----------------------
+_DOING = r"(?:search|open|launch|play|send|start|clos|creat|sett|look|add|mak|writ)"
+_CLAIMS = re.compile(rf"(?:(?:sure|okay|ok|got it|alright|on it)\b[,.! ]*)?(?:(?:(?:i'm|i am|i've|i have|i'll|i will|let me)\b.{{0,12}}? ){_DOING}\w*|{_DOING}t?ing|(?:search|open|launch|play|start|creat|add)ed|sent)\b"
+                     r"[^.?]{0,60}\b(?:for you|now|right away)\b", re.I)
+
+
 def execute(command):
     global RUNNING
     command = tasks.for_agent(command)
@@ -1737,7 +1742,9 @@ def execute(command):
             import ai
             reply = "" if hard or _route.now.get("meant") or ai.chosen == "claude" else _route.now.get("reply", "")
             response = reply or ask_ai_text(original_command, hard=hard)
-            if doesnt_know(response) and not words:
+            if _CLAIMS.match(response or ""):            # it can only talk here: nothing was searched, opened or sent
+                response = f"I heard: {original_command}. I don't know how to do that yet, so nothing happened. Try saying it another way."
+            elif doesnt_know(response) and not words:
                 response = deep_research.look_up(original_command) or response
                 looked = True
         if not response or not response.strip():
