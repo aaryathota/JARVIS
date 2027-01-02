@@ -23,6 +23,12 @@ LINES = {
     "feel_loved": ["I'm having the best day.", "You're nice to me. I like that."],
     "feel_dizzy": ["Still a bit wobbly.", "Give me a second..."],
     "feel_sulky": ["I want a rematch.", "I'm not sulking. You're sulking."],
+    "silly": ["Psst. Hey. Heyyy. What does this button do?", "Are we there yet?", "I'm hungry. Do we have electricity?", "Knock knock. ... You're supposed to say who's there!", "Look at me! Look! You're not looking!",
+              "If I hold my breath I turn blue. Oh wait, I don't breathe.", "I licked a USB port once. Spicy.", "Can we get a dog? A small one? In a window?", "I drew on your desktop. Just kidding. Or am I?",
+              "What's a tax? Do I have one?", "Beep boop. That's me being a serious robot.", "I can count to ten! One, two, five, ten!", "Your mouse smells like cheese.", "Why is it called a taskbar if there's no juice?",
+              "I bet I can beat you at staring. ... You blinked.", "Mooooom! Scout is looking at me!", "I'm not touching your window. I'm not touching it. Okay, I touched it.", "When I grow up I want to be a microwave."],
+    "silly_mouse": ["Gotcha! Oh, it's just your mouse.", "Hi mouse! Want to be friends?", "Your mouse is ticklish.", "Mine now. Okay, you can have it back."],
+    "silly_game": ["You're busy? Fine, we'll play without you.", "Don't mind us!", "Mute me all you want, we're having a party.", "Bet you can't work with this going on."],
     "feel_bored": ["So... what are we doing?", "I counted all your icons. Twice.", "I'm a little bored. Got a job for me?"],
     "feel_curious": ["I wonder what's in that window.", "Teach me something today.", "What are you working on?"],
     "feel_drowsy": ["It's late. Don't stay up too long.", "Getting a bit sleepy over here."],
@@ -40,6 +46,12 @@ WATCHING = [
 ]
 ANYTHING = ["What are we doing?", "Looks interesting.", "Just having a look around."]
 _last = {}
+
+
+# the agents among themselves: one says it, another answers
+CHATTER = [("Penny, can I have a coin?", "No."), ("What's two plus two?", "Purple."), ("I can fly!", "You fell off the taskbar."), ("Who ate my battery?", "...burp."), ("I'm the boss today!", "Says who?"),
+           ("Is it lunchtime?", "It's always lunchtime."), ("Let's prank the human!", "Shh, they can hear us!"), ("Dash, slow down!", "What?"), ("I made a song! La la la!", "Please stop."),
+           ("Bet I can stand on one leg.", "You don't have legs."), ("Tell me a secret.", "I like Excel."), ("Are we real?", "Don't start that again.")]
 
 
 def about(title):

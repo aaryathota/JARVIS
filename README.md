@@ -250,6 +250,10 @@ Your home city and the caption style are in `settings.json`. The old web dashboa
   "move slide 5 to the start", "add speaker notes to this slide". He makes text, tables and colours, not pictures, charts or animations
 - "Undo that", "save the document as leave letter" (into Documents, JARVIS). He writes while you watch, scrolls to where he is working, never saves until you ask and never runs macros. Google Sheets isn't supported
 
+*When you leave him alone:* after five minutes without a command, also while he is muted, he gets bored like a kid: the agents come out and play, tell each other nonsense, or he bothers
+your mouse. Only in bubbles, never aloud, without any AI, and not during full-screen apps, videos, focus time or while you're away. Talk to him or click him and he stops. "Be silly" starts it
+at once, "stop being silly" switches it off (also in the settings).
+
 *Workflows, done by the whole crew together:* each agent gets a part of its own and they work at the same time: Sage looks things up, Tube finds videos, Scout goes
 through your files or finds pictures, Clipper writes, Penny keeps your list and DJ puts music on. Then Vera checks it and Dash makes the finished file. Without a subject he asks for one.
 

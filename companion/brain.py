@@ -48,6 +48,8 @@ _OWN = [                                                     # commands about th
     (r"(?:are you (?:feeling )?(?:playful|bored|happy|sad|lonely|tired|okay|ok|angry)|how (?:are|do) you feel(?:ing)?|what'?s your mood)(?: (?:today|right now|now))?", "feeling"),
     (r"(?:ok(?:ay)? )?stop (?:guys|everyone|everybody|agents|it guys)(?: (?:back to work|now))*|(?:ok(?:ay)? )?(?:everyone |guys )?back to work(?: guys)?|(?:stop|end) (?:the |this |that |your )?(?:game|games|fight|fighting|race|racing|dancing|party)|break it up|game over|no (?:more )?fighting", "game_over"),
     (rf"(?:{_LET},? )?(?:{games.PLAY})", "play"),
+    (r"(?:stop|quit) (?:being|acting) (?:so )?(?:silly|silny|stupid|childish|annoying|like a (?:kid|child))|(?:stop|quit) (?:playing|messing|goofing) around|be serious|behave(?: yourself)?|grow up|stop (?:distracting|bothering|annoying) me", "serious"),
+    (r"(?:(?:be|act|get|go) (?:silly|silny|stupid|crazy)|(?:be|act|behave) like a (?:kid|child)|distract me|annoy me|play around|mess around|goof around)(?: again)?", "silly"),
     (r"come (?:here|to me|over here)", "come"),
     (r"(?:go|walk|roam|run|wander) around(?: (?:my|the) (?:screen|laptop|desktop))?|explore", "roam"),
     (r"go (?:home|to your (?:corner|place|spot))", "home"),

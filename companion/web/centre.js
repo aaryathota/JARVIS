@@ -158,6 +158,7 @@ async function settings() {
       row('Place', 'Back to the bottom right corner.', h('button', { class: 'btn', onclick: () => call('ui', { name: 'home' }) }, 'Move back')))),
     part('Staying out of the way', h('div', { class: 'box' },
       row('Notice what I’m doing', 'Comments after a long stretch of videos, studying or coding. Made on this PC from window titles, without AI.', toggle('notice', 'Notice what I’m doing')),
+      row('Get silly when bored', 'After five minutes without you: games, faces and nonsense in bubbles, even when muted. Never aloud.', toggle('silly', 'Get silly when bored')),
       row('Do not disturb', 'No voice or bubbles unless you ask me something.', toggle('quiet', 'Do not disturb')),
       row('Hide for full-screen apps', 'Games, videos and presentations.', toggle('hide_fullscreen', 'Hide for full-screen apps')),
       row('Open with Windows', 'On a plan day, opening me also makes that day’s Short.', toggle('', 'Open with Windows', (on) => call('start_with_windows', { on }).catch((e) => { say(e.message); open(); }), starts)))),

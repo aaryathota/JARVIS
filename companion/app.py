@@ -28,9 +28,9 @@ from companion import settings as store
 from companion import windows
 from companion.brain import Brain
 from companion.crew import Crew
-from companion.habits import today as habits
+from companion.habits import kind_of, today as habits
 from companion.hotkeys import Hotkeys, show
-from companion.lines import about, line
+from companion.lines import CHATTER, about, line
 from companion.mood import Mood
 from companion.services import Services
 
@@ -69,6 +69,9 @@ class Host:
         return QPointF(QCursor.pos())
 
 
+SILLY_AFTER = 5 * 60            # seconds without you before he gets bored
+
+
 class Companion(QObject):
     def __init__(self, app, run_plan=True):
         super().__init__()
@@ -76,6 +79,8 @@ class Companion(QObject):
         self.stopping = False
         self.job, self.question, self.broken, self.ready = None, None, "", False
         self.petting = self.pets = self.next_idle = self.tag = self.shakes = 0
+        self.visit = self.next_silly = 0            # until when the agents are out to play; when he may do the next silly thing
+        self.antic, self.silly_guests = "", []
         self.focusing, self._swing, self._last_x = False, 0, None
         self.hidden_for_full_screen = False
         self.home = None
@@ -201,6 +206,7 @@ class Companion(QObject):
 
     def _on_user(self, data):
         self.mood.touch()
+        self._behave()
         self.push("user", data)
 
     def _on_tasks(self, data):
@@ -328,6 +334,13 @@ class Companion(QObject):
                                                           if any(t.agent == "clipper" for t in tasks.running()) else ""))
         elif name == "status":
             self.tell_user(self._status())
+        elif name == "serious":
+            self._behave()
+            self.change("silly", False)
+            self.tell_user("Okay, I'll be good. Say be silly when you want it back.")
+        elif name == "silly":
+            self.change("silly", True)
+            self._antic()
         elif name == "come":
             self._come()
         elif name == "roam":
@@ -555,6 +568,7 @@ class Companion(QObject):
             self.open_centre("settings" if name == "settings" else None)
 
     def _clicked(self):
+        self._behave()
         if self.mood.asleep:
             self.wake()
         elif self.panel and self.panel.up:
@@ -693,6 +707,56 @@ class Companion(QObject):
             self.tell_user("You got me! Good game.")
             QTimer.singleShot(3200, lambda: self._fly(self.home))
 
+    def _silly(self):
+        """You haven't needed him for five minutes: he gets bored, like a kid. Any command, a click or a full-screen app ends it."""
+        now, state = time.monotonic(), self.mood.state()
+        away = now - self.mood.active > SILLY_AFTER
+        self.mood.restless = bool(self.settings["silly"] and away and not self.hushed and not self.mood.asleep and not self._still() and self.settings["talkative"])
+        if self.visit and now > self.visit:
+            self._behave()
+        if (not self.mood.restless or state not in ("idle", "sleepy") or self.hidden_for_full_screen or self._flying or self.tag or self.crew.game or self.crew.tasks
+                or self.bubble.controls or self.panel and self.panel.up or windows.idle_seconds() > 180 or kind_of(windows.front_title()) == "video"):
+            self.next_silly = max(self.next_silly, now + 20)
+        elif now >= self.next_silly:
+            self.next_silly = now + random.uniform(120, 300)
+            self._antic()
+
+    def _antic(self):
+        self.antic = random.choice([a for a in ("game", "game", "chatter", "mouse", "line", "line") if a != self.antic])
+        self._feel("playful", 60)
+        stay = [n for n, a in self.crew.agents.items() if not a.property("leaving") and n not in self.silly_guests]        # those you called yourself
+        self.silly_guests = [n for n in tasks.AGENTS if n not in stay]
+        if self.antic == "game" and self.crew.play(random.choice(["tag", "hide", "race", "fight", "dance", "ball", "pyramid", "conga"])):
+            self.visit = time.monotonic() + 75
+            self.bubble_say(line("silly_game"))
+        elif self.antic == "chatter":
+            names = random.sample(self.crew.free(), min(4, len(self.crew.free())))
+            if len(names) > 1:
+                self.visit = time.monotonic() + 40
+                self.crew.call_out(names)
+                for n, (one, other) in enumerate(random.sample(CHATTER, 3)):
+                    first, second = random.sample(names, 2)
+                    QTimer.singleShot(2500 + n * 7000, lambda a=first, text=one: self._chat(a, text))
+                    QTimer.singleShot(5200 + n * 7000, lambda a=second, text=other: self._chat(a, text))
+        elif self.antic == "mouse":
+            self._come(line("silly_mouse"), "giggle")
+            QTimer.singleShot(9000, lambda: self._flying or self._fly(self.home))
+        else:
+            self.robot.js("gesture", random.choice(["flip", "juggle", "peekaboo", "dance", "spin", "sneeze", "giggle"]))
+            self.bubble_say(line("silly"))
+
+    def _chat(self, name, text):
+        if self.visit and name in self.crew.agents and not self.crew.game:
+            self.crew._say(self.crew.agents[name], text, 2.6)
+
+    def _behave(self):
+        """You need him, or they have played enough"""
+        if self.visit:
+            self.visit = 0
+            self.crew.stop_game()
+            self.crew.send_home(self.silly_guests)
+            self.silly_guests = []
+
     def _idle_life(self):
         """Now and then, when nothing happens: something that fits how he feels, a trip across the screen, a look at what you're doing"""
         if self.tag and time.monotonic() > self.tag_ends:
@@ -742,12 +806,12 @@ class Companion(QObject):
             self._fly(QPoint(x, area.top() + int((area.height() - high) * random.uniform(.35, .7))), "read",
                       about(windows.front_title()) if random.random() < .45 else "")
 
-    def _come(self):
+    def _come(self, words="Here I am!", gesture="wave"):
         """To the mouse"""
         at, area = QCursor.pos(), (QGuiApplication.screenAt(QCursor.pos()) or self.robot.screen()).availableGeometry()
         x = at.x() + 26 if at.x() + 26 + self.robot.width() < area.right() else at.x() - self.robot.width() - 26
         y = min(max(at.y() - self.robot.height() // 2, area.top()), area.bottom() - self.robot.height())
-        self._fly(QPoint(x, y), "wave", "Here I am!", speed=620)
+        self._fly(QPoint(x, y), gesture, words, speed=620)
 
     def _fly(self, to, gesture=None, words="", speed=190):
         way = to - self.robot.pos()
@@ -804,6 +868,7 @@ class Companion(QObject):
                 self.close_panel()
             self.robot._through = None
             self.show_mood()
+        self._silly()
         self._idle_life()
         self._watch_job()
         self._notice()

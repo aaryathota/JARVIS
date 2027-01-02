@@ -49,6 +49,7 @@ class Mood:
         self.active = clock()
         self._flash = ("", 0)               # a short-lived state: happy, error, confused, notification, curious
         self._hearing = 0
+        self.restless = False               # bored enough to play around instead of dozing off
         self._feeling = ("", 0)
 
     def touch(self):
@@ -104,4 +105,4 @@ class Mood:
             return "working"
         if self.hovering:
             return "curious"
-        return "sleepy" if now - self.active > SLEEPY_AFTER else "idle"
+        return "sleepy" if now - self.active > SLEEPY_AFTER and not self.restless else "idle"
