@@ -23,7 +23,7 @@ _CREW = r"(?:(?:all )?(?:of )?(?:my|the|your|these|those) )?(?:sub[- ]?)?(?:agen
 _SHORT = r"(?:(?:the|my|today'?s|making the|making my|that|this|plan|youtube) )*(?:shorts?|videos?|uploads?|uploading|clips?|plan)"
 _NAMES = "|".join(tasks.AGENTS)
 _OWN = [                                                     # commands about the robot himself
-    (r"(?:just )?(?:stop|cancel)(?: stop)*(?: now)?(?: jarvis)?|(?:stop (?:talking|speaking|reading|it|that)|cancel (?:it|that)|be quiet|shut up|never ?mind|let'?s stop|(?:that'?s )?enough)(?: now)?(?: jarvis)?", "stop"),
+    (r"(?:just )?(?:stop|cancel)(?: stop)*(?: now)?(?: jarvis)?|stop(?: [a-z]+){0,3} stop|(?:stop (?:talking|speaking|reading|it|that)|cancel (?:it|that)|be quiet|shut up|never ?mind|let'?s stop|(?:that'?s )?enough)(?: now)?(?: jarvis)?", "stop"),
     (r"(?:shut ?down|power off|switch off|turn off|quit|exit|close)(?: (?:jarvis|yourself|everything|now|(?:the )?(?:(?:entire|whole|full) )?system))+|shut ?down|quit|exit|(?:shut|turn|switch) (?:yourself|jarvis|everything|the system) (?:down|off)|good ?bye(?: jarvis)?", "shut_down"),
     (r"(?:stop|cancel) (?:everything|all(?: (?:the )?tasks)?)", "stop_all"),
     (rf"(?:stop|cancel) {_SHORT}", "stop_short"),

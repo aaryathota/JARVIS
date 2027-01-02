@@ -252,7 +252,7 @@ def test_opening_paint_to_draw_is_a_drawing(monkeypatch):
 
 
 @pytest.mark.parametrize("heard,meant", [("Jarvis, opened the Claude app.", "Jarvis open the Claude app"), ("Open my Claude Gore session", "Open my Claude Code session"), ("Open Clor-", "Open Claude"),
-                                         ("Open the Claude Dexcorp app", "Open the Claude desktop app"), ("Jarvis, maximized Chrome", "Jarvis maximize Chrome"), ("Vavius, close Spotify", "Jarvis close Spotify"), ("Jarvis OpenClawed", "Jarvis Open Claude"), ("change rent to 9,000", "change rent to 9000"), ("addGym1200", "add Gym 1200"), ("ask clod about it", "ask Claude about it"), ("Open MyClaud Code Session", "Open My Claude Code Session"),
+                                         ("Open the Claude Dexcorp app", "Open the Claude desktop app"), ("Jarvis, maximized Chrome", "Jarvis maximize Chrome"), ("Vavius, close Spotify", "Jarvis close Spotify"), ("Jarvis OpenClawed", "Jarvis Open Claude"), ("Travis, can you open Paint", "Jarvis can you open Paint"), ("Travis is here", "Travis is here"), ("change rent to 9,000", "change rent to 9000"), ("addGym1200", "add Gym 1200"), ("ask clod about it", "ask Claude about it"), ("Open MyClaud Code Session", "Open My Claude Code Session"),
                                          ("Jarvis, is the cloud expensive?", "Jarvis is the cloud expensive"), ("Who opened the door?", "Who opened the door")])
 def test_misheard_claude_and_open(heard, meant):
     assert voice._tidy(heard) == meant
@@ -346,3 +346,32 @@ def test_changes_go_into_the_same_drawing(open_windows, monkeypatch):
         assert hands.handle(words, lambda t: None) and done[-1][1] == same, words
     open_windows[:] = []
     assert hands.handle("draw a dog beside it", lambda t: None) and done[-1] == ("a dog beside it", False)          # that Paint is closed
+
+
+def test_the_bucket_gets_one_click_for_every_area():
+    house = {"box": [20, 40, 40, 40], "color": "black", "fill": "yellow"}
+    door = {"box": [35, 60, 10, 20], "color": "black", "fill": "brown"}
+    clicks = hands._areas([house, door, {"line": [[70, 20], [80, 30], [75, 35]], "color": "red", "fill": "red"}])
+    assert sorted(c for *_, c in clicks) == ["brown", "red", "yellow"]
+    x, y = next((x, y) for x, y, c in clicks if c == "yellow")
+    assert 20 < x < 60 and 40 < y < 80 and not (35 < x < 45 and y > 60)          # in the wall, not in the door
+    assert hands._areas([{**house, "fill": ""}]) == []
+
+
+def test_filling_and_colouring_go_into_his_drawing(open_windows, monkeypatch):
+    done = []
+    open_windows[:] = [(9, "Untitled - Paint", "mspaint")]
+    monkeypatch.setattr(hands, "find_window", lambda name: 9)
+    monkeypatch.setattr(hands, "drawing", (9, "a lily"))
+    monkeypatch.setattr(hands, "draw", lambda what, say, onto=False: done.append(onto))
+    for words in ("use the bucket icon to fill in the petals", "now you fill the colors in yourself fill in red colors in the lily", "the lily you see on screen i want it filled with pink color"):
+        assert hands.handle(words, lambda t: None) and done.pop(), words
+    for words in ("what color is it", "draw a cat filled with black", "change the color of my wallpaper"):
+        assert not hands._in_the_drawing(words), words
+
+
+def test_every_key_he_presses_is_known():
+    import re
+    for file in ("hands.py", "office.py", "quick_commands.py", "recent.py"):
+        for combo in re.findall(r"""pc\.keys\("([^"]+)""", open(file, encoding="utf-8").read()):
+            assert all(k in hands.pc._VK or len(k) == 1 for k in combo.split("+")), combo
