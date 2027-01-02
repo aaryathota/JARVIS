@@ -85,6 +85,7 @@ INTENTS = {
                    "NOT for 'close the door' or 'stop the music'.",
     "hands": "Work in the programs on the user's screen: arrange, minimise or resize windows, click or fill in something in the app or page in front, "
              "write a note or take notes in Notepad, draw something in Paint, or do several such steps in a row.",
+    "office": "Write or change something in Microsoft Word or Excel: a document, letter, report, spreadsheet, budget, table, formula or chart.",
     "robot": "About JARVIS himself, the little robot on the screen. target = exactly one of: " + ", ".join(ROBOT) + ". tag = any chasing or hiding game with him; "
              "sleep = he should rest or stop listening for now; quiet = he should talk less.",
     "ignore": "Overheard talk that is NOT addressed to JARVIS: people talking to each other, a TV or video "
@@ -159,6 +160,17 @@ def _recent_context():
         return ""
 
 
+def _known(command):
+    """What he knows about himself and you, for the reply"""
+    try:
+        import about_me
+        import long_memory
+        return about_me.facts(command) + long_memory.context(command)
+    except Exception as e:
+        print(f"[ROUTER] facts skipped: {type(e).__name__}")
+        return ""
+
+
 def _build_prompt(command, context):
     catalog = "\n".join(f'- "{k}": {v}' for k, v in INTENTS.items())
     recent = context
@@ -178,6 +190,11 @@ JSON fields:
   "meant": the whole command in clear words, only if a word was clearly misheard or it points at something in JUST SAID; else ""
       ("possess me the best cafe" -> "suggest me the best cafe"; after a search for Acme Motors, "open the website" -> "open the Acme Motors website")
   "video_format": "short", "video" or ""   (only for youtube_shorts / clip_live / daily_clips)
+
+  "reply": only for "chat" when "hard" is false and "search" is "": your answer as JARVIS, read aloud: one to three plain sentences, warm, clever and
+      a little playful, no Markdown. Never say you opened, made, sent or did something. Otherwise ""
+  "remember": a lasting fact the user just stated about themselves (name, family, work, study, likes, dislikes, goals, habits, possessions), as one short
+      sentence starting with "The user". Not moods, plans for today, commands or questions. Otherwise ""
 
 RULES for "open_browser" (be strict - opening a tab is disruptive):
   - false for greetings, thanks, small talk, opinions, simple questions, definitions, quick facts,
@@ -209,7 +226,7 @@ Other rules:
   - The microphone is always on. Use "ignore" only for talk clearly meant for someone else. Any question,
     request, or half-finished request that JARVIS could answer is NOT "ignore", in English or Hindi.
 
-{recent}
+{_known(command)}{recent}
 USER COMMAND: {command}
 
 JSON:"""
@@ -227,8 +244,7 @@ def _parse(text):
         return None
 
 
-_PREFERRED_MODELS = ["openai/gpt-oss-20b", "llama-3.1-8b-instant", "llama-3.3-70b-versatile",
-                     "openai/gpt-oss-120b"]
+_PREFERRED_MODELS = ["qwen/qwen3.8-27b", "openai/gpt-oss-20b", "openai/gpt-oss-120b"]      # each has its own 100 free requests a day
 _dead_models = set()   # models Groq says no longer exist - never tried again this session
 _model_order = None
 
@@ -277,16 +293,13 @@ def _call_groq(prompt):
     if not key:
         return None
     client = _client(key)
-    for model in _models_to_try(client):
+    import ai
+    for model in ai.rested(_models_to_try(client)):
         try:
-            kwargs = {}
-            max_tokens = 160
-            if model.startswith("openai/gpt-oss"):
-                kwargs["extra_body"] = {"reasoning_effort": "low"}
-                max_tokens = 400  # reasoning models spend tokens thinking before the JSON
+            max_tokens = 700 if model.startswith("openai/gpt-oss") else 400       # reasoning models think before the JSON
             resp = client.chat.completions.create(
                 model=model, temperature=0, max_tokens=max_tokens,
-                messages=[{"role": "user", "content": prompt}], **kwargs)
+                messages=[{"role": "user", "content": prompt}], **ai.groq_extra(model))
             data = _parse(resp.choices[0].message.content or "")
             if data:
                 return data
@@ -297,6 +310,7 @@ def _call_groq(prompt):
                 _model_order = None
                 print(f"[ROUTER] {model} is no longer available - skipping it from now on")
             else:
+                ai.rest(model, e)
                 print(f"[ROUTER] {model} failed: {type(e).__name__}: {str(e)[:80]}")
     return None
 
@@ -342,7 +356,7 @@ def _second_opinion(prompt):
     if time.time() < _rest_until or not ai.uses_claude(hard=True):
         return None
     began = time.time()
-    data = _parse(ai._ask_claude(prompt, wait=20))
+    data = _parse(ai._ask_claude(prompt, wait=20, quick=True))
     if not data and time.time() - began > 15:
         _rest_until = time.time() + 300
     print(f"[ROUTER] Claude: {data.get('intent') if data else 'no answer'}")
@@ -412,8 +426,11 @@ def route(command):
             "meant": str(data.get("meant") or "").strip()[:200] if intent in _CLEARER else "",
             "hard": data.get("hard") is True,
             "search": str(data.get("search") or "").strip()[:120] if intent in ("chat", "research") else "",
+            "reply": str(data.get("reply") or "").strip()[:700] if intent == "chat" and data.get("hard") is not True and not data.get("search") else "",
             "source": "ai",
         }
+        if tasks.current() and intent != "ignore":
+            tasks.current().fact = str(data.get("remember") or "")
         with _cache_lock:
             if len(_cache) >= _CACHE_MAX:
                 _cache.clear()

@@ -28,6 +28,7 @@ import deep_research
 import hands
 import inbox
 import long_memory
+import office
 import recent
 from utils import speak
 import desktop_control
@@ -706,6 +707,9 @@ def execute(command):
     if intent == "robot":
         jarvis_events.emit("own", name=target, text=command)
         return
+    if intent == "office":
+        office.work(original_command, speak_and_ui)
+        return
     if intent == "hands":
         hands.work(original_command, speak_and_ui)
         return
@@ -1183,7 +1187,7 @@ def execute(command):
     # -----------------------
     if intent == "memory_recall":
         try:
-            if long_memory.all_memories():
+            if long_memory.context(original_command):
                 speak_and_ui(ask_ai_text(original_command, hard=_route.now.get("hard", False)) or "I couldn't reach the AI just now. Try again in a minute.")
             else:
                 speak("I don't have anything saved")
@@ -1730,7 +1734,9 @@ def execute(command):
         response = deep_research.look_up(original_command, words) if words else None
         looked = bool(response)
         if not looked:
-            response = ask_ai_text(original_command, hard=hard)
+            import ai
+            reply = "" if hard or _route.now.get("meant") or ai.chosen == "claude" else _route.now.get("reply", "")
+            response = reply or ask_ai_text(original_command, hard=hard)
             if doesnt_know(response) and not words:
                 response = deep_research.look_up(original_command) or response
                 looked = True

@@ -11,6 +11,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 os.chdir(HERE)
 sys.path.insert(0, HERE)
 
+own = os.path.join(HERE, ".venv", "Scripts", "pythonw.exe")          # his own packages, inside this folder (see README)
+if os.path.exists(own) and not os.path.normcase(sys.prefix).startswith(os.path.normcase(HERE)):
+    import subprocess
+    subprocess.Popen([own, os.path.join(HERE, "JARVIS.pyw"), *sys.argv[1:]], cwd=HERE)
+    sys.exit()
+
 import instance
 
 if not instance.toggle_running():

@@ -14,12 +14,16 @@ You need Python 3.11, a microphone, an internet connection, and ffmpeg for video
 ```bash
 git clone https://github.com/aaryathota/JARVIS.git
 cd JARVIS
-pip install -r requirements.txt
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
 copy .env.example .env
 ```
 
+Everything he uses then sits in this folder: about 1 GB of packages in `.venv`, and his ears and voice (800 MB) in `voices`. Without a `.venv` folder
+he uses the packages of your normal Python. Neither folder is in git, and a moved `.venv` has to be made again.
+
 Run `install_hotkey.bat` once to add JARVIS to the Start Menu and desktop, then press **Ctrl+Alt+J** or double-click the icon. You can also
-double-click `JARVIS.pyw`. For the terminal version without the robot, run `python main.py`.
+double-click `JARVIS.pyw`. For the terminal version without the robot, run `.venv\Scripts\python main.py`.
 
 Opening JARVIS on a day of the 30-day clip plan also makes that day's Short and schedules it on YouTube. To open him
 without that, set the environment variable `JARVIS_NO_PLAN=1` first.
@@ -69,8 +73,9 @@ screen. Say "use Claude", "use Groq" or "use auto", or choose in Settings > Thin
 
 Claude runs through [Claude Code](https://code.claude.com) signed in with your own Claude plan: no API key, but it shares the plan's limits with
 your other Claude use. He starts it with no tools, files or settings, so it can only answer. `CLAUDE_MODEL=claude-sonnet-5-6` in `.env` is
-lighter on the plan. Both get the same memories, which stay on this PC. Hearing you, choosing the action and noticing facts to remember always
-use Groq.
+lighter on the plan. Both get the same memories, which stay on this PC. Groq's free plan allows
+100 requests a day for each model, so he uses several in turn, and one request both understands you and answers an easy question. When they are
+used up, a small Claude (`CLAUDE_QUICK_MODEL`) that is already started and waiting takes over; it needs about 350 MB of memory while he is open.
 
 "Write a python function that ..." saves the code in `generated_projects/` and opens it in Notepad. He never runs it.
 
@@ -90,8 +95,10 @@ it is, who is on it and for how long. "What are you doing" lists them, "stop" en
 | Sage | Finds and reads good sites | "Research electric cars in depth" |
 | Clipper | Shorts and Reels | "Run today's plan" |
 | Penny | Email, reminders, todos | "Remind me at 6 to call mum" |
-| Dash | Apps and quick PC jobs | "Open Spotify" |
-| Vera | Checks the others' work | "Are you sure?" |
+| Dash | Apps, Word and Excel, quick PC jobs | "Open Spotify" |
+| Vera | Checks the others' work | "Use Vera to check that", "are you sure?" |
+
+Call them by name ("Sage, research cars", "ask Penny to remind me at 6") or ask "who are your agents?" and "what does Vera do?".
 
 "Stop the agents" sends them home and ends their work, except a Short that is being made: "stop the short" ends that. Ask "how long till the Short
 is done" for its progress, which is an estimate until the upload itself.
@@ -103,7 +110,7 @@ she catches many mistakes, not all.
 
 "Open YouTube", then "search best anime fights", then "play the second one": it all happens in the same tab, if that tab is the visible one in
 its window. "Open the website you just made", "it doesn't run, check again", "what did you just do" and "do that again" work too. He builds a
-website or project only when you clearly order it.
+website or project only when you clearly order it. Everything you said is also in `jarvis.db`, so "what did I ask you about laptops last week?" works.
 
 ### His voice
 
@@ -114,8 +121,15 @@ another voice or the speed in the settings. It needs these two files (354 MB) in
 
 ### How he listens
 
-The microphone stays open between commands, so a second command right after the first isn't lost. What you say goes to Groq's
-Whisper, or to Google if Groq's free limit is used up. While he talks, Windows takes his own voice out of the microphone sound, and "stop" is
+The microphone stays open between commands, so a second command right after the first isn't lost. Whisper turns your words into
+text on your PC, with no daily limit. Only a sentence for him that it is unsure of goes to Groq for a second try. It needs the speech model (480 MB) in
+`voices/whisper-small.en`; without it everything goes to Groq, or to Google when Groq's limit is used up. To get it:
+
+```bash
+.venv\Scripts\python -c "from faster_whisper.utils import download_model; download_model('small.en', output_dir='voices/whisper-small.en')"
+```
+
+ While he talks, Windows takes his own voice out of the microphone sound, and "stop" is
 recognised on your PC, so he goes quiet before you finish. If your microphone can't do that, press Ctrl+Alt+J: he goes quiet and to sleep.
 
 ## Keys and accounts
@@ -152,6 +166,11 @@ Your home city and the caption style are in `settings.json`. The old web dashboa
 - "Type Hello Ravi, see you at 5": types into the window in front, when you say it out loud
 - "Flip a coin", "roll a dice", "play rock paper scissors"
 
+*Word and Excel* (they have to be installed):
+- "Write a leave letter in Word for two days", "make a budget sheet in Excel with a pie chart"
+- With a file open: "add a total row in Excel", "make the second paragraph of my Word document shorter". The AI you chose reads that file to do it
+- "Undo that", "save the document as leave letter" (into Documents, JARVIS). He never saves until you ask and never runs macros. Google Sheets isn't supported
+
 *Workflows:* "run my morning routine", "start study session", "coding session", "channel check", "client work", "take a break", "wind down".
 Change them or add your own under Tools.
 
@@ -182,4 +201,4 @@ Change them or add your own under Tools.
 - **The robot doesn't open:** see `logs/companion_crash.txt`.
 - **Something went wrong:** everything JARVIS prints is also in `logs/jarvis.log`.
 
-Run the tests with `python -m pytest tests`.
+Run the tests with `.venv\Scripts\python -m pytest tests`.

@@ -180,14 +180,14 @@ class Brain:
         """Start a command. Returns at once; the task works on its own thread."""
         import control
         control.clear_cancel()
-        text = fix_name(text) if spoken else text
+        text = tasks.fix_agents(fix_name(text)) if spoken else text
         own = own_command(text)
         followup = False
         if spoken and not self._ears and time.monotonic() - getattr(self.voice, "answering", -9) >= 1 and not (own in ("stop", "stop_all", "stop_agent", "stop_short", "agents_home") and (self.busy or self._speaking())):
             if not self.voice.for_him(text):
                 print(f"[IGNORED] Said without his name: {text}")
                 return
-            followup = not (self.voice.pressed or self.voice.NAME.search(text))
+            followup = not (self.voice.pressed or self.voice.named(text))
         if own:
             self._log("user", text)
             self.tell("user", {"text": text})
@@ -242,7 +242,7 @@ class Brain:
     def _learn(self, text):
         try:
             import long_memory
-            for fact in long_memory.learn(text):
+            for fact in long_memory.learn(text, tasks.current().fact if tasks.current() else None):
                 self.tell("learned", {"text": fact})
         except Exception as e:
             print(f"[MEMORY] Learning skipped: {type(e).__name__}")

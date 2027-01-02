@@ -1,16 +1,18 @@
 """
 JARVIS's ears. One thread keeps the microphone open between commands, so the first words are never lost, and cuts the
-sound into phrases with a small speech detector (Silero, on this PC). Each phrase is turned into text by Groq Whisper;
-Google is the spare. listen() hands out one phrase at a time.
+sound into phrases with a small speech detector (Silero, on this PC). Each phrase is turned into text by Whisper on this PC;
+without its files in voices/ by Groq, and Google is the spare. listen() hands out one phrase at a time.
 """
 
 import io
+import os
 import queue
 import re
 import threading
 import time
 import wave
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from difflib import SequenceMatcher
 
 import numpy as np
@@ -19,6 +21,7 @@ import speech_recognition as sr
 import jarvis_events
 import natural_voice
 import stop_word
+import tasks
 import utils
 
 # ---- MUTE: press this key (any window) to stop / resume listening.  Needs: pip install keyboard
@@ -193,6 +196,8 @@ class _Ear:
             spoken += chance > .5
             quiet = 0 if chance > .35 else quiet + 1
             full = len(phrase) * BLOCK / RATE > LONGEST[self.forced]
+            if quiet == 9:                            # a pause: start understanding now, so the words are there when it turns out to be the end
+                _understand_early(b"".join(phrase))
             if quiet >= (SILENCE if spoken > 20 else SHORT_SILENCE) or full or self.finish.is_set():
                 self.finish.clear()
                 self._put(b"".join(phrase[:len(phrase) - max(0, quiet - 9)]), over)
@@ -221,6 +226,11 @@ began = 0                                             # when the newest phrase s
 pressed = False                                       # it was said with the talk key down
 
 
+def named(text):
+    """Is this for him or for one of his agents ("Sage, research cars")?"""
+    return bool(NAME.search(text) or tasks.about_agents(re.sub(r"[^\w\s]", "", text.lower()).strip())) or tasks.for_agent(text) != text
+
+
 def attend():
     """You are talking with each other: a follow-up doesn't need his name"""
     global attended
@@ -242,7 +252,7 @@ def for_him(text):
     words = _words(text)
     if words and began - utils.ended < 1.5 and _echo(words, _words(utils.saying)) >= .6 * len(words) and len(words) > 2:      # the end of his own sentence, from the speakers
         return False
-    if pressed or NAME.search(text):
+    if pressed or named(text):
         if len(words) < 3:
             called = time.monotonic()
         return True
@@ -310,31 +320,87 @@ def _tidy(text):
     """Whisper writes sentences; commands are matched without punctuation ('at 6.30.' -> 'at 6:30')"""
     text = re.sub(r"\b(at|by|to|till|until|from|for|around|before|after) (1?\d|2[0-3])\.([0-5]\d)\b", r"\1 \2:\3", text.strip(), flags=re.I)
     text = re.sub(r"\b(?:j[aeo]+r?v[iaeo]+[sz]h?|jarvi)\b", "Jarvis", text, flags=re.I)
+    text = re.sub(r"\bclod\b", "Claude", text, flags=re.I)
     text = re.sub(r"[,!?;…\"]+|\.+(?=\s|$)", " ", text.replace("’", "'"))
     return " ".join(text.split())
 
 
-_groq_back = 0                                            # when Groq may be asked again after its limit
+_FILES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "voices", "whisper-small.en")
+_NAMES = "Jarvis Sage Scout Clipper Penny Dash Vera Tube Claude"
+_whisper, _worker, _early = None, ThreadPoolExecutor(1, "hearing"), {}
+
+
+def load():
+    """Get his ears ready: Whisper on this PC has no daily limit, and your voice stays here"""
+    global _whisper
+    if _whisper is None and os.path.exists(os.path.join(_FILES, "model.bin")):
+        try:
+            from faster_whisper import WhisperModel
+            model = WhisperModel(_FILES, device="cpu", compute_type="int8", cpu_threads=6)
+            whole, model.seconds = model.encode, 30
+            # it is made for 30 s of sound, mostly silence here: leaving that out makes it about five times quicker
+            model.encode = lambda sound: whole(sound[..., :int(min(30, model.seconds + 2.5) * 100) // 2 * 2])
+            _whisper = model
+            _worker.submit(_read, np.zeros(RATE, np.float32)).result()
+        except Exception as e:
+            print(f"[MIC] Hearing on this PC isn't available ({type(e).__name__}: {str(e)[:80]})")
+    return _whisper is not None
+
+
+def _once(text):
+    """Whisper sometimes writes a short sentence twice"""
+    words = [re.sub(r"[^\w']", "", w) for w in text.lower().split()]
+    for n in range(1, len(words) * 2 // 3 + 1):
+        if all(word == words[i % n] or i == len(words) - 1 > n and words[i % n].startswith(word) for i, word in enumerate(words)):
+            return " ".join(text.split()[:n])
+    return text
+
+
+def _read(samples):
+    """(text, how sure it is: 0 = completely, -1 = guessing)"""
+    _whisper.seconds = len(samples) / RATE
+    found, _ = _whisper.transcribe(samples, language="en", beam_size=1, temperature=0, condition_on_previous_text=False, without_timestamps=True,
+                                   hotwords=_NAMES, max_new_tokens=int(_whisper.seconds * 6) + 12)
+    found = [s for s in found if s.no_speech_prob < .6 and s.avg_logprob > -1.1]
+    return (_once(" ".join(s.text.strip() for s in found)), min(s.avg_logprob for s in found)) if found else ("", 0)
+
+
+def _louder(sound):
+    samples = np.frombuffer(sound, np.int16).astype(np.float32)
+    return samples * min(12, 22000 / max(1.0, float(np.abs(samples).max()) if len(samples) else 1))      # a quiet microphone
+
+
+def _understand_early(sound):
+    if _whisper:
+        _early.clear()
+        _early[sound] = _worker.submit(_read, _louder(sound) / 32768)
 
 
 def transcribe(sound):
     """The words in 16 kHz mono sound, or '' if there are none"""
-    global _groq_back
-    samples = np.frombuffer(sound, np.int16).astype(np.float32)
+    samples, here = _louder(sound), ""
     if len(samples) < RATE * .2:
         return ""
-    samples *= min(12, 22000 / max(1.0, float(np.abs(samples).max())))      # a quiet microphone, made louder
+    if _whisper:
+        try:
+            here, sure = (_early.pop(sound, None) or _worker.submit(_read, samples / 32768)).result(20)
+            here = "" if _IMAGINED.fullmatch(here) else _tidy(here)
+            if not here or sure > -.5 or not (pressed or NAME.search(here)):       # Groq hears better, but only 100 times a day
+                return here
+        except Exception as e:
+            print(f"[MIC] Hearing on this PC failed ({type(e).__name__})")
     sound = samples.astype(np.int16).tobytes()
     try:
-        from ai import _get_client
-        client = _get_client() if time.monotonic() > _groq_back else None
+        import ai
+        model = next(iter(ai.rested(("whisper-large-v3-turbo", "whisper-large-v3"))), None)          # each has its own limit
+        client = model and ai._get_client()
         if client:
             file = io.BytesIO()
             with wave.open(file, "wb") as w:
                 w.setnchannels(1), w.setsampwidth(2), w.setframerate(RATE)
                 w.writeframes(sound)
             answer = client.with_options(timeout=7, max_retries=0).audio.transcriptions.create(
-                file=("speech.wav", file.getvalue()), model="whisper-large-v3-turbo", language="en", prompt=_HINT,
+                file=("speech.wav", file.getvalue()), model=model, language="en", prompt=_HINT,
                 temperature=0, response_format="verbose_json")
             parts = [s if isinstance(s, dict) else vars(s) for s in (getattr(answer, "segments", None) or [])]
             if parts and all(p.get("no_speech_prob", 0) > .6 or p.get("avg_logprob", 0) < -1.1 for p in parts):
@@ -342,10 +408,10 @@ def transcribe(sound):
             text = answer.text.strip()
             return "" if _IMAGINED.fullmatch(text) or text == _HINT else _tidy(text)
     except Exception as e:
-        if getattr(e, "status_code", 0) == 429:            # the free limit: asking again for every sound only keeps it used up
-            wait = re.match(r"[\d.]+", str(getattr(getattr(e, "response", None), "headers", {}).get("retry-after", "")))
-            _groq_back = time.monotonic() + min(900, max(20, float(wait[0]) if wait else 60))
-        print(f"[MIC] Whisper not available ({type(e).__name__}), using Google")
+        ai.rest(model, e)
+        print(f"[MIC] Groq can't listen now ({type(e).__name__})")
+    if here:
+        return here
     try:
         return _tidy(sr.Recognizer().recognize_google(sr.AudioData(sound, RATE, 2), language="en-IN"))
     except sr.UnknownValueError:

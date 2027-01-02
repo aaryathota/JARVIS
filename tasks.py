@@ -29,7 +29,7 @@ _INTENTS = {
     "sage": "research news weather restaurant events_summary suggestions decision aiml clipboard",
     "clipper": "daily_clips youtube_shorts clip_live instagram_reels channel_management media progress",
     "penny": "send_email check_email reminder calendar alerts todo expense memory_save memory_recall communication focus briefing",
-    "dash": "quick hands open_website system system_stats directions maps workflow dashboard website_builder project_starter developer typing",
+    "dash": "quick hands office open_website system system_stats directions maps workflow dashboard website_builder project_starter developer typing",
     "vera": "check",
 }
 _AGENT_OF = {intent: agent for agent, intents in _INTENTS.items() for intent in intents.split()}
@@ -46,6 +46,7 @@ class Task:
         self.began, self.threads = time.time(), 0
         self.replies, self.details = [], []
         self.ignored = self.shown = False
+        self.fact = None                      # something lasting about you that the AI noticed in it
         self.followup = False                 # said without his name, soon after his answer: it may be for somebody else
         self.quiet = 0                        # until then its words are only shown: you talked over them
 
@@ -97,11 +98,42 @@ def pause(seconds):
     _stop_if_cancelled()
 
 
-def for_agent(text):
-    """The command without the agent it was meant for: "Sage, research cars" -> "research cars" """
-    return re.sub(rf"^(?:(?:hey|ok|okay|jarvis|please|tell|ask)[, ]+)*(?:{'|'.join(AGENTS)})[, ]+(?:to )?(?=(?:can|could|please|research|deep|do|look|find|"
-                  r"play|open|check|search|remind|read|what|tell|show|get|start|run|make|send|conduct)\b)", "", text, flags=re.I)
+_NAMES = "|".join(AGENTS)
+_CALL = r"^(?:(?:hey|hi|ok|okay|so|now|and|please|jarvis|can|could|will|would|you|use|i|want|to|me|let'?s|tell|ask|get|let|have|make|agent|my|your)[, ]+)*"
+_VERBS = (r"(?:can|could|please|research|deep|do|look|find|play|open|check|search|remind|read|what|tell|show|get|start|run|make|send|conduct|verify|write|add|give|"
+          r"pause|skip|stop|launch|close|set|cut|clip|explain|compare|draw|note|create|summari[sz]e)\b")
+# how speech recognition writes their names, where somebody is being spoken to or about
+_SOUNDS = {"vera": "veera|vira|viera|wera|beera|vara|verra", "penny": "pennie|peny|penney", "sage": "saj|saage|sej|saige", "scout": "scott|skout|scouts",
+           "clipper": "klipper|clippers|flipper|clippa", "tube": "toob|tubes", "dj": "dee ?jay|d j"}
 
+
+def fix_agents(text):
+    """"ask Veera to check it" -> "ask Vera to check it" """
+    about = re.search(r"\bagents?\b", text, re.I)
+    for name, sounds in _SOUNDS.items():
+        before = r"\b" if about else r"(?:^|\b(?:use|ask|tell|hey|jarvis|call|let|have|get)[, ]+)"
+        text = re.sub(rf"({before})(?:{sounds})\b", lambda m: m[1] + AGENTS[name][0], text, flags=re.I)
+    return text
+
+
+def for_agent(text):
+    """The command without the agent it was meant for: "can you use Vera to check that" -> "check that" """
+    return re.sub(rf"{_CALL}(?:{_NAMES})(?: agent)?[, ]+(?:(?:to|and) )?(?={_VERBS})", "", text, flags=re.I)
+
+
+def about_agents(low):
+    """The answer to "who are your agents?", "isn't Vera your sub agent?", "Scout", or '' """
+    low = re.sub(r"^(?:(?:hey|hi|ok|okay|jarvis|so|and) )+", "", fix_agents(low)).lower()
+    does = {name: what for name, (_, what, _) in AGENTS.items()}
+    if re.fullmatch(r"(?:who|what|which|how many|name|list|introduce|tell me about)\b.*\b(?:sub ?)?agents?(?: (?:do )?(?:you|i) have| are there| (?:called|named|do))?|do you (?:have|know)(?: about)? (?:any |your |the )?(?:sub ?)?agents?", low):
+        return "I have eight. " + " ".join(f"{AGENTS[n][0]} {what}." for n, what in does.items()) + " Say run my agents and they come out."
+    if m := re.fullmatch(rf"({_NAMES})", low):
+        return f"{AGENTS[m[1]][0]} is here, and {does[m[1]]}. What do you need?"
+    if (m := re.search(rf"\b({_NAMES})\b", low)) and re.fullmatch(
+            rf"(?:who(?: is|s)?|what (?:does|can|is|about)|whats|do you (?:know|have)|tell me about|is|isnt|isn t|is not|where is|wheres)(?: (?:your|the|agent))? (?:{_NAMES})(?: (?:do|agent|(?:not )?(?:an? |one of )?(?:your|my|the)? ?(?:sub ?)?agents?))?", low):
+        yes = "Yes. " if re.match(r"is|do", low) else ""
+        return f"{yes}{AGENTS[m[1]][0]} is one of my agents, and {does[m[1]]}."
+    return ""
 
 def _go(task, work, name):
     with _lock:

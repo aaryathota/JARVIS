@@ -202,7 +202,7 @@ def _router(monkeypatch, groq, claude=None):
     ir._cache.clear()
     monkeypatch.setattr(ir, "_call_groq", lambda prompt: groq)
     monkeypatch.setattr(ai, "uses_claude", lambda hard=False: True)
-    monkeypatch.setattr(ai, "_ask_claude", lambda prompt, wait=0: asked.append(wait) or json.dumps(claude) if claude else None)
+    monkeypatch.setattr(ai, "_ask_claude", lambda prompt, wait=0, quick=False: asked.append(wait) or json.dumps(claude) if claude else None)
     return asked
 
 

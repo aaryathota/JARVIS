@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from groq import Groq
 from dotenv import load_dotenv
@@ -26,6 +27,8 @@ _ENV = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
 load_dotenv(_ENV)
 
 CLAUDE_MODEL = os.getenv("CLAUDE_MODEL", "").strip() or "claude-opus-5-6"
+QUICK_MODEL = os.getenv("CLAUDE_QUICK_MODEL", "").strip() or "claude-haiku-5-5"      # for easy things when Groq's limit is used up
+GROQ_MODELS = ("openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b")       # each may be asked 100 times a day for free
 chosen = "auto"             # the robot's settings change this, through use()
 _resting = 0                # Claude isn't asked before this time: the plan's limit is used up
 problem = ""                # why Claude couldn't answer the last question
@@ -99,23 +102,83 @@ def uses_claude(hard=False):
     return (chosen == "claude" or chosen == "auto" and hard) and time.time() >= _resting and bool(_claude_program())
 
 
-def _ask_claude(content, big=False, wait=0):
+_limits = {}                # Groq model -> when it may be asked again
+
+
+def rested(models):
+    """Those of these Groq models whose limit isn't used up"""
+    return [m for m in models if time.monotonic() >= _limits.get(m, 0)]
+
+
+def rest(model, error):
+    """Groq says the limit is used up: leave that model alone for as long as it says"""
+    if getattr(error, "status_code", 0) == 429:
+        wait = re.match(r"[\d.]+", str((getattr(getattr(error, "response", None), "headers", None) or {}).get("retry-after", "")))
+        _limits[model] = time.monotonic() + min(3600, max(5, float(wait[0]) if wait else 60))
+
+
+def groq_extra(model):
+    """Settings that keep a model from thinking for long"""
+    effort = "low" if "gpt-oss" in model else "none" if "qwen3" in model else ""
+    return {"extra_body": {"reasoning_effort": effort}} if effort else {}
+
+
+def _claude_command(model, effort):
+    return [_claude_program(), "-p", "--safe-mode", "--tools", "", "--strict-mcp-config", "--disable-slash-commands",
+            "--no-session-persistence", "--setting-sources", "", "--model", model, "--effort", effort,
+            "--system-prompt", "You are the thinking part of JARVIS, a voice assistant. Answer from the message itself: you have no tools.",
+            "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
+
+
+def _claude_settings():
+    # without these it would use an API key (and its bill) instead of your plan, or act as part of another Claude session
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("ANTHROPIC", "CLAUDE"))}
+    return dict(text=True, encoding="utf-8", errors="replace", env=env, cwd=tempfile.gettempdir(), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
+_waiting, _waiting_lock = [], threading.Lock()      # one quick Claude, started and waiting for a question: that saves its 3 s start
+
+
+def keep_claude_ready():
+    """Start the next quick Claude in the background. It uses nothing of your plan until it is asked something."""
+    def start():
+        with _waiting_lock:
+            if not _waiting and chosen != "groq" and _claude_program():
+                try:
+                    _waiting.append(subprocess.Popen(_claude_command(QUICK_MODEL, "low"), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **_claude_settings()))
+                except OSError as e:
+                    print(f"[CLAUDE] {type(e).__name__}: {str(e)[:120]}")
+    threading.Thread(target=start, name="claude ready", daemon=True).start()
+
+
+def _run_claude(question, big, quick, wait):
+    """What Claude Code printed"""
+    if quick and _waiting_lock.acquire(blocking=False):
+        try:
+            ready = _waiting.pop() if _waiting else None
+        finally:
+            _waiting_lock.release()
+        if ready and ready.poll() is None:
+            try:
+                return ready.communicate(question, timeout=wait)[0], ""
+            except subprocess.TimeoutExpired:
+                ready.kill()
+                raise
+            finally:
+                keep_claude_ready()
+    answer = subprocess.run(_claude_command(QUICK_MODEL if quick else CLAUDE_MODEL, "medium" if big else "low"), input=question,
+                            capture_output=True, timeout=wait, **_claude_settings())
+    return answer.stdout, answer.stderr
+
+
+def _ask_claude(content, big=False, wait=0, quick=False):
     """Claude's answer as text, or None. `content` is text or a list of Claude content blocks.
     Runs Claude Code signed in as you, so it counts towards your Claude plan. It gets no tools, settings or files: it can only answer."""
     global problem, _resting
     before, result, limits = problem, {}, {}
-    # without these it would use an API key (and its bill) instead of your plan, or act as part of another Claude session
-    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("ANTHROPIC", "CLAUDE"))}
     try:
-        answer = subprocess.run(
-            [_claude_program(), "-p", "--safe-mode", "--tools", "", "--strict-mcp-config", "--disable-slash-commands",
-             "--no-session-persistence", "--setting-sources", "", "--model", CLAUDE_MODEL, "--effort", "medium" if big else "low",
-             "--system-prompt", "You are the thinking part of JARVIS, a voice assistant. Answer from the message itself: you have no tools.",
-             "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
-            input=json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n", capture_output=True, text=True,
-            encoding="utf-8", errors="replace", env=env, cwd=tempfile.gettempdir(), timeout=wait or (240 if big else 90),
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        for line in answer.stdout.splitlines():
+        printed, trouble = _run_claude(json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n", big, quick, wait or (240 if big else 90))
+        for line in printed.splitlines():
             data = json.loads(line) if line.startswith("{") else {}
             if data.get("type") == "result":
                 result = data
@@ -134,7 +197,7 @@ def _ask_claude(content, big=False, wait=0):
             problem = "it declined that one"
         else:
             problem = "it had a problem"
-            print(f"[CLAUDE] {(text or answer.stderr or 'no answer')[:200]}")
+            print(f"[CLAUDE] {(text or trouble or 'no answer')[:200]}")
     except subprocess.TimeoutExpired:
         problem = "it took too long"
     except (OSError, ValueError) as e:
@@ -146,19 +209,23 @@ def _ask_claude(content, big=False, wait=0):
     return None
 
 
-def _ask_groq(content, max_tokens, model="openai/gpt-oss-120b"):
-    try:
-        client = _get_client()
-        if client is None:
-            return None
-        effort = {"extra_body": {"reasoning_effort": "low"}} if "gpt-oss" in model else {}
-        response = client.chat.completions.create(
-            model=model, messages=[{"role": "user", "content": content}], max_tokens=max_tokens, **effort)
-        answer = re.sub(r"<think>.*?(?:</think>|$)", "", response.choices[0].message.content or "", flags=re.S)
-        return answer.strip() or None
-    except Exception as e:
-        print(f"[GROQ] ERROR: {type(e).__name__}: {str(e)[:200]}")
-        return None
+def _ask_groq(content, max_tokens, model=GROQ_MODELS[0]):
+    """The answer of that model; for words, of another one while its limit is used up"""
+    others = [m for m in GROQ_MODELS if m != model] if model in GROQ_MODELS else []
+    for model in rested([model, *others]):
+        try:
+            client = _get_client()
+            if client is None:
+                return None
+            response = client.with_options(max_retries=0).chat.completions.create(
+                model=model, messages=[{"role": "user", "content": content}], max_tokens=max_tokens, **groq_extra(model))
+            answer = re.sub(r"<think>.*?(?:</think>|$)", "", response.choices[0].message.content or "", flags=re.S).strip()
+            if answer:
+                return answer
+        except Exception as e:
+            rest(model, e)
+            print(f"[GROQ] {model}: {type(e).__name__}: {str(e)[:120]}")
+    return None
 
 
 def ask_ai(prompt, max_tokens=500, model=None, hard=False):
@@ -169,7 +236,7 @@ def ask_ai(prompt, max_tokens=500, model=None, hard=False):
     big = max_tokens >= 2000
     first = uses_claude(hard)
     return (first and _ask_claude(prompt, big)) or _ask_groq(prompt, max_tokens) or (
-        not first and uses_claude(chosen == "auto") and _ask_claude(prompt, big)) or None       # auto: each steps in for the other
+        not first and uses_claude(chosen == "auto") and _ask_claude(prompt, big, quick=not (big or hard))) or None       # auto: each steps in for the other
 
 
 def ask_picture(picture, prompt, size=1600, hard=True):

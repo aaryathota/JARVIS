@@ -11,6 +11,7 @@ import extras
 import file_reader
 import jarvis_events
 import long_memory
+import office
 import screen_reader
 import tasks
 from companion import settings
@@ -22,7 +23,7 @@ def handle(command, say):
     c = _POLITE.sub("", (command or "").strip()).strip(" .!?")
     plain = re.sub(r"[^\w\s]", "", c.lower()).strip()
     try:
-        return _which_ai(plain, say) or about_me.handle(plain, say) or _memory(c, plain, say) or extras.handle(c, say) or _look(c, say) or _research(c, say)
+        return _which_ai(plain, say) or about_me.handle(plain, say) or _memory(c, plain, say) or extras.handle(c, say) or office.handle(c, say) or _look(c, say) or _research(c, say)
     except Exception as e:
         print(f"[SKILLS ERROR] {type(e).__name__}: {e}")
         say("Something went wrong with that. The log has the details.")

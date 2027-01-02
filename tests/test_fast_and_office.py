@@ -1,0 +1,174 @@
+"""Hearing on this PC, one AI request per command, his agents' names, older chats, Word and Excel"""
+import types
+
+import numpy as np
+import pytest
+
+import ai
+import extras
+import intent_router as ir
+import long_memory
+import office
+import tasks
+import voice
+
+SOUND = (np.sin(np.arange(16000) / 9) * 9000).astype(np.int16).tobytes()
+
+
+@pytest.fixture(autouse=True)
+def no_limits(monkeypatch):
+    monkeypatch.setattr(ai, "_limits", {})
+
+
+# ---------------------------------------------------------------- hearing
+@pytest.mark.parametrize("heard,text", [
+    ("Jarvis Stop Jarvis Stop", "Jarvis Stop"), ("Isn't Vera your sub-agent? Isn't Vera your sub-agent? Isn", "Isn't Vera your sub-agent?"),
+    ("no no", "no"), ("open chrome and open spotify", "open chrome and open spotify"), ("play bye bye bye", "play bye bye bye"), ("", "")])
+def test_a_sentence_written_twice_is_heard_once(heard, text):
+    assert voice._once(heard) == text
+
+
+def test_sound_is_understood_here_and_groq_only_checks_unsure_ones_for_him(monkeypatch):
+    asked = []
+    client = types.SimpleNamespace(audio=types.SimpleNamespace(transcriptions=types.SimpleNamespace(
+        create=lambda **k: asked.append(k["model"]) or types.SimpleNamespace(text="Jarvis, open Claude.", segments=[]))))
+    client.with_options = lambda **_: client
+    monkeypatch.setattr(ai, "_get_client", lambda: client)
+    monkeypatch.setattr(voice, "_whisper", object())
+    monkeypatch.setattr(voice, "pressed", False)
+    for heard, sure, groq in (("Jarvis, open Chrome.", -.1, 0), ("the other people talk", -.9, 0), ("Jarvis open clot", -.9, 1)):
+        asked.clear()
+        monkeypatch.setattr(voice, "_read", lambda samples: (heard, sure))
+        assert voice.transcribe(SOUND) and len(asked) == groq
+
+
+def test_a_pause_starts_the_understanding_early(monkeypatch):
+    reads = []
+    monkeypatch.setattr(voice, "_whisper", object())
+    monkeypatch.setattr(voice, "_read", lambda samples: reads.append(1) or ("Jarvis, stop.", -.1))
+    voice._understand_early(SOUND)
+    assert voice.transcribe(SOUND) == "Jarvis stop" and len(reads) == 1
+
+
+# ---------------------------------------------------------------- the AI
+class Limit(Exception):
+    status_code = 429
+    response = types.SimpleNamespace(headers={"retry-after": "300"})
+
+
+def test_a_used_up_model_rests_and_the_next_one_answers(monkeypatch):
+    asked = []
+
+    def create(model, **_):
+        asked.append(model)
+        if model == ai.GROQ_MODELS[0]:
+            raise Limit()
+        return types.SimpleNamespace(choices=[types.SimpleNamespace(message=types.SimpleNamespace(content="<think>hm</think>hello"))])
+    client = types.SimpleNamespace(chat=types.SimpleNamespace(completions=types.SimpleNamespace(create=create)))
+    client.with_options = lambda **_: client
+    monkeypatch.setattr(ai, "_get_client", lambda: client)
+    assert [ai._ask_groq("hi", 50), ai._ask_groq("hi", 50)] == ["hello"] * 2
+    assert asked == [ai.GROQ_MODELS[0], ai.GROQ_MODELS[1], ai.GROQ_MODELS[1]]
+
+
+def test_the_waiting_claude_is_used_once_and_replaced(monkeypatch):
+    ready = types.SimpleNamespace(poll=lambda: None, communicate=lambda q, timeout: ("printed", None))
+    again = []
+    monkeypatch.setattr(ai, "_waiting", [ready])
+    monkeypatch.setattr(ai, "keep_claude_ready", lambda: again.append(1))
+    monkeypatch.setattr(ai, "_claude_program", lambda: "claude.exe")
+    monkeypatch.setattr(ai.subprocess, "run", lambda *a, **k: types.SimpleNamespace(stdout="started", stderr=""))
+    assert [ai._run_claude("q", False, True, 5)[0], ai._run_claude("q", False, True, 5)[0]] == ["printed", "started"] and again == [1]
+
+
+def test_easy_chat_is_answered_by_the_request_that_understood_it(monkeypatch):
+    chat = {"intent": "chat", "target": "", "confidence": .9, "hard": False, "search": "", "reply": "Forty two.", "remember": ""}
+    monkeypatch.setattr(ir, "_call_groq", lambda prompt: dict(chat))
+    assert ir.route("so what is six times seven then")["reply"] == "Forty two."
+    chat["hard"] = True
+    assert ir.route("so what is six times eight then")["reply"] == ""
+
+
+def test_what_the_ai_noticed_needs_no_second_request(monkeypatch):
+    monkeypatch.setattr(ai, "ask_ai", lambda *a, **k: pytest.fail("asked again"))
+    kept = []
+    monkeypatch.setattr(long_memory, "remember", lambda fact, *a, **k: kept.append(fact) or True)
+    long_memory.learn("i study it at college and i love cricket", "The user loves cricket.")
+    long_memory.learn("i study it at college and i love cricket", "")
+    assert kept == ["The user loves cricket."]
+
+
+# ---------------------------------------------------------------- agents
+@pytest.mark.parametrize("said,does", [
+    ("can you use vera to check others work", "check others work"), ("Sage, research cars", "research cars"), ("ask Penny to remind me at six", "remind me at six"),
+    ("tell DJ to play lofi", "play lofi"), ("play dash dance", "play dash dance"), ("what does sage do", "what does sage do"), ("open scout website", "open scout website")])
+def test_work_given_to_an_agent(said, does):
+    assert tasks.for_agent(said) == does
+
+
+def test_their_names_are_recognised():
+    assert "Vera" in tasks.fix_agents("isn't Veera your sub agent") and tasks.fix_agents("ask saj to research cars") == "ask Sage to research cars"
+    assert tasks.fix_agents("call Scott tomorrow about beera") != "" and tasks.fix_agents("the flipper movie") == "the flipper movie"
+    for question in ("isnt veera your sub agent", "who is vera", "what does vera do", "do you know vera", "vera"):
+        assert "Vera" in tasks.about_agents(question), question
+    everyone = tasks.about_agents("who are your agents")
+    assert all(name in everyone for name, _, _ in tasks.AGENTS.values())
+    assert not any(map(tasks.about_agents, ("run my agents", "is penny coming to dinner", "what is the weather", "stop the agents", "who is the prime minister")))
+
+
+@pytest.mark.parametrize("said,hers", [("check others work", True), ("check the others' work", True), ("check your work", True), ("are you sure", True), ("check my homework", False), ("check my emails", False)])
+def test_vera_checks(said, hers, monkeypatch):
+    checked = []
+    monkeypatch.setattr(extras.checker, "last_answer", lambda say: checked.append(1))
+    extras._sure("", said.replace("'", ""), print)
+    assert bool(checked) == hers
+
+
+# ---------------------------------------------------------------- older chats
+def test_older_chats_are_found(monkeypatch):
+    log = [{"role": r, "text": t, "created_at": f"2026-12-0{d}T10:00:00"} for d, r, t in (
+        (1, "user", "which laptop is best for editing"), (1, "assistant", "The one with more memory."), (2, "user", "play some music"), (2, "assistant", "Playing."))]
+    monkeypatch.setattr(long_memory, "chat", lambda n=0: log)
+    found = long_memory.past("what did I ask you about the laptop last week")
+    assert "more memory" in found and "Playing" not in found
+    assert long_memory.past("which laptop is best") == ""
+
+
+# ---------------------------------------------------------------- Word and Excel
+@pytest.mark.parametrize("value,cell", [
+    (5, 5), ("Rent", "Rent"), ("=SUM(B2:B5)", "=SUM(B2:B5)"), ("-5", "-5"), ("=cmd|'/c calc'!A1", "'=cmd|'/c calc'!A1"), ("+1+cmd|x", "'+1+cmd|x"),
+    ('=WEBSERVICE("http://x")', "'=WEBSERVICE(\"http://x\")"), ("=[other.xlsx]A!A1", "'=[other.xlsx]A!A1"), (None, ""), ({"a": 1}, "")])
+def test_only_safe_formulas_go_into_a_sheet(value, cell):
+    assert office._value(value) == cell
+
+
+@pytest.mark.parametrize("said,app", [
+    ("make a budget sheet in excel for my hostel", "Excel"), ("write a leave letter in word", "Word"), ("create an excel sheet of my marks", "Excel"), ("write a report in word about sheet music", "Word"),
+    ("make a google sheet of expenses", "Excel"), ("open excel", ""), ("write hello in notepad", ""), ("what is excel", ""), ("make a website", "")])
+def test_office_work_is_recognised(said, app, monkeypatch):
+    done = []
+    monkeypatch.setattr(office, "work", lambda command, say: done.append(office._which(command)))
+    monkeypatch.setitem(office._last, "undo", None)
+    assert office.handle(said, print) == bool(app) and done == ([app] if app else [])
+
+
+def test_a_new_file_or_the_open_one():
+    assert all(map(office._NEW.search, ("write a leave letter in word", "make me a budget in excel", "a new sheet for marks")))
+    assert not any(map(office._NEW.search, ("add a total row", "make a chart of it in excel", "make the second paragraph shorter", "make it formal")))
+
+
+def test_undo_is_his_only_after_office_work(monkeypatch):
+    said, undone = [], []
+    monkeypatch.setitem(office._last, "undo", lambda: undone.append(1))
+    assert office.handle("undo that", said.append) and undone == [1]
+    assert not office.handle("undo that", said.append)
+
+
+def test_a_change_that_breaks_a_formula_is_taken_back_and_done_again(monkeypatch):
+    tried, sheet = [], types.SimpleNamespace(ActiveSheet=None)
+    monkeypatch.setattr(office, "change_sheet", lambda book, plan: tried.append(plan) or 1)
+    monkeypatch.setattr(office, "_errors", lambda s: ["B5"] if tried and tried[-1] == "bad" else [])
+    monkeypatch.setitem(office._last, "undo", lambda: tried.append("undone"))
+    monkeypatch.setattr(office, "_plan_change", lambda *a, hard: "good" if hard else None)
+    office._change_and_check(sheet, "bad", "add books")
+    assert tried == ["bad", "undone", "good"]

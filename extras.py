@@ -45,7 +45,7 @@ def _progress(_, low, say):
 
 
 def _sure(_, low, say):
-    if not re.fullmatch(r"are you (?:sure|certain)(?: about (?:that|this|it))?|(?:double |re)?check (?:that|this|it|your (?:last )?answer)(?: again)?(?: for mistakes)?"
+    if not re.fullmatch(r"are you (?:sure|certain)(?: about (?:that|this|it)| (?:that )?you (?:did|made|got) .*)?|(?:check|verify) (?:(?:the |all )?(?:others?|everyones?|their|agents?|my|your|the) )+(?:last )?(?:work|job|answer)s?(?: .*)?|(?:double |re)?check (?:that|this|it|your (?:last )?answer)(?: again)?(?: for mistakes)?"
                         r"|verify (?:that|this|it|your answer)|is (?:that|this) (?:true|right|correct)|(?:are|were) you right", low):
         return False
     _intent("check")

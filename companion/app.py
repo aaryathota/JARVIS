@@ -133,7 +133,10 @@ class Companion(QObject):
         screen_reader.before_capture = lambda: self._capture(True)
         screen_reader.after_capture = lambda: self._capture(False)
         self._apply_settings()
+        import ai
         import natural_voice
+        ai.keep_claude_ready()
+        threading.Thread(target=voice.load, name="ears loader", daemon=True).start()
         if voice_name := natural_voice.chosen(self.settings["voice_id"]):
             threading.Thread(target=natural_voice.warm_up, args=(voice_name, self.settings["voice_rate"]), name="voice loader", daemon=True).start()
         if not self.panel:
