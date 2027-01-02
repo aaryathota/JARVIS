@@ -1,6 +1,9 @@
 """For every test: nothing remembered from the test before, your real browser windows and history left alone, and no AI asked to check anything"""
+import os
+
 import pytest
 
+os.environ["GEMINI_API_KEY"] = ""                     # before .env is read: no test asks the real one
 
 @pytest.fixture(autouse=True)
 def fresh(monkeypatch, tmp_path):

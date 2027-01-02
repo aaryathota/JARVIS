@@ -1038,7 +1038,7 @@ def execute(command):
             print(f"[SUGGESTIONS] Fallback: {e}")
             speak("I can help with that! Let me get you some ideas...")
             try:
-                answer = ask_ai_text(f"Give me 3 good suggestions about: {target}", hard=_route.now.get("hard", False))
+                answer = ask_ai_text(f"Give me 3 good suggestions about: {target}", hard=_route.now.get("hard", False), general=True)
                 speak(answer)
             except:
                 speak("I'm having trouble with suggestions right now")
@@ -1053,7 +1053,7 @@ def execute(command):
             if ML_AVAILABLE:
                 learner.log_command(command, category="make_suggestions", success=True)
             speak("Great! Let me suggest the best tools and approach...")
-            answer = ask_ai_text(f"What are the best tools and tips for making/creating: {target}", hard=_route.now.get("hard", False))
+            answer = ask_ai_text(f"What are the best tools and tips for making/creating: {target}", hard=_route.now.get("hard", False), general=True)
             speak(answer)
             
             # Open Google search for the topic (not GitHub/Stack Overflow)
@@ -1067,7 +1067,7 @@ def execute(command):
             print(f"[MAKE] Fallback: {e}")
             speak("I can help you create that! Let me get you some tips...")
             try:
-                answer = ask_ai_text(f"What are the best tools and tips for making/creating: {target}", hard=_route.now.get("hard", False))
+                answer = ask_ai_text(f"What are the best tools and tips for making/creating: {target}", hard=_route.now.get("hard", False), general=True)
                 speak(answer)
             except:
                 pass
@@ -1117,7 +1117,7 @@ def execute(command):
     if intent == "memory_recall":
         try:
             if long_memory.context(original_command):
-                speak_and_ui(ask_ai_text(original_command, hard=_route.now.get("hard", False)) or "I couldn't reach the AI just now. Try again in a minute.")
+                speak_and_ui(ask_ai_text(original_command, hard=_route.now.get("hard", False), general=True) or "I couldn't reach the AI just now. Try again in a minute.")
             else:
                 speak("I don't have anything saved")
         except:
@@ -1638,7 +1638,7 @@ def execute(command):
         if not looked:
             import ai
             reply = "" if hard or _route.now.get("meant") or ai.chosen == "claude" else _route.now.get("reply", "")
-            response = reply or ask_ai_text(original_command, hard=hard)
+            response = reply or ask_ai_text(original_command, hard=hard, general=True)
             if _CLAIMS.match(response or ""):            # it can only talk here: nothing was searched, opened or sent
                 response = f"I heard: {original_command}. I don't know how to do that yet, so nothing happened. Try saying it another way."
             elif doesnt_know(response) and not words:

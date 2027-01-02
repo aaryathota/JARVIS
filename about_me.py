@@ -32,6 +32,12 @@ def accounts():
     return "I'm set up with " + ", ".join(have[:-1]) + (" and " if len(have) > 1 else "") + have[-1] + "." if have else "I'm not connected to any of your accounts yet."
 
 
+def basics():
+    """About himself, without a word about you: for an AI that isn't to know"""
+    now = datetime.now()
+    return f"You are JARVIS, a voice assistant on a Windows PC in India. It is {now:%A}, {now.day} {now:%B %Y}. You can {CAN}. You can't {CANNOT}. You can only talk here: never say you opened, made, sent or did something."
+
+
 def facts(question=""):
     """The lines about himself for an AI prompt. Your address only goes along when the question is about mail or accounts."""
     from geolocation import get_user_location

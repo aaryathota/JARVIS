@@ -75,7 +75,9 @@ Claude runs through [Claude Code](https://code.claude.com) signed in with your o
 your other Claude use. He starts it with no tools, files or settings, so it can only answer. `CLAUDE_MODEL=claude-sonnet-5-6` in `.env` is
 lighter on the plan. Both get the same memories, which stay on this PC. Groq's free plan allows
 100 requests a day for each model, so he uses several in turn, and one request both understands you and answers an easy question. When they are
-used up, a small Claude (`CLAUDE_QUICK_MODEL`) that is already started and waiting takes over; it needs about 350 MB of memory while he is open.
+used up, Gemini steps in if you gave it a key (free, about 500 requests a day). Google may use what free users send, so Gemini gets only the
+sentence itself, never your memories, conversation, files, screen or mail, and sentences that look private ("email", "my sister is", a phone number)
+skip it. After that a small Claude (`CLAUDE_QUICK_MODEL`) that is already started and waiting takes over; it needs about 350 MB of memory while he is open.
 
 "Write a python function that ..." saves the code in `generated_projects/` and opens it in Notepad. He never runs it.
 
@@ -212,6 +214,7 @@ Fill in `.env` (never commit it). Only the Groq key is needed to start:
 | Setting | For | Where to get it |
 |---|---|---|
 | `GROQ_API_KEY` | Understanding commands, answers, captions | https://console.groq.com/keys |
+| `GEMINI_API_KEY` | Commands and general questions when Groq's limit is used up (optional) | https://aistudio.google.com/apikey, without billing |
 | `EMAIL_SENDER`, `EMAIL_PASSWORD` | Gmail | A Gmail app password, not your normal password |
 | `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` | Playing music | https://developer.spotify.com/dashboard, with redirect URI `http://127.0.0.1:9999/callback` |
 
@@ -269,7 +272,7 @@ Change them or add your own under Tools.
   They go off while JARVIS is open; one that came due while it was closed is read out when it next opens.
 - About what you last copied: "translate this to Hindi", "explain this code", "debug this code", "format this code",
   "is this spam", "what's in this picture", "make a QR code", "download this video", "convert it to mp3".
-  Text and pictures you ask about are sent to the AI you chose (Groq or Claude).
+  Text and pictures you ask about are sent to the AI you chose (Groq or Claude), never to Gemini.
 - "Backup my data"
 
 ## Troubleshooting

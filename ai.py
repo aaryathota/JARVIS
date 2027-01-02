@@ -4,6 +4,8 @@ Talks to the AI: Groq (free, quick) and Claude (through Claude Code, on your own
 
 If Claude can't answer (limit used up, not signed in, no internet) Groq answers instead, and `problem` says why. What JARVIS
 remembers about you and the conversation is kept on this PC and sent along with a question, so both know the same things.
+When Groq's limit is used up, Gemini (free) steps in for plain commands and general questions. Google may use what it is sent, so it only
+gets the sentence itself: no memories, no conversation, nothing that looks private.
 Always on Groq: hearing you (Whisper), choosing which feature a command is for, and noticing facts worth remembering.
 """
 
@@ -17,6 +19,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import requests
 from groq import Groq
 from dotenv import load_dotenv
 import about_me
@@ -115,6 +118,40 @@ def rest(model, error):
     if getattr(error, "status_code", 0) == 429:
         wait = re.match(r"[\d.]+", str((getattr(getattr(error, "response", None), "headers", None) or {}).get("retry-after", "")))
         _limits[model] = time.monotonic() + min(3600, max(5, float(wait[0]) if wait else 60))
+
+
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "").strip() or "gemini-3.5-flash-lite"
+_PRIVATE = re.compile(r"@|\d[\d -]{6,}\d|\b(?:e-?mails?|mails?|inbox|gmail|messages?|whats ?app|send|share|reply|saying|tell (?:him|her|them|my)|remember|forget|memor(?:y|ies)|notes?|remind|diary|calendar|meetings?|appointments?"
+                      r"|expenses?|spent|salary|bank|accounts?|cards?|log ?in|files?|folders?|documents?|resume|cv|screen|clipboard|copied|address|phone number|doctor|medicines?|password)\b"
+                      r"|\bi(?:'m| am|'ve| have| feel| live| work| love| like| hate| need to)\b|\bmy (?:[\w']+ ){1,4}(?:is|are|was|were)\b", re.I)
+_NEEDS_MORE = re.compile(r"\b(?:it|that|this|these|those|them|they|he|she|him|his|her|again|yes|yeah|no|the (?:first|second|last|other)(?: one)?|you (?:said|told)|we)\b", re.I)
+
+
+def may_leave(text):
+    """May this sentence go to Gemini? Not if it looks private, or only makes sense with what was said before"""
+    import long_memory
+    text = text.replace("’", "'")
+    if re.search(r"\b(?:rain|snow|hot|cold|warm|sunny|cloudy|windy|humid)", text, re.I):
+        text = re.sub(r"\bit\b", "", text, flags=re.I)                   # "will it rain" points at nothing said before
+    return len(text) < 400 and not (_PRIVATE.search(text) or _NEEDS_MORE.search(text) or long_memory._SECRET.search(text))
+
+
+def ask_gemini(prompt, said, max_tokens=400):
+    """Gemini's answer, or None. `said` is what you said: the prompt around it must hold nothing about you."""
+    key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not key or not rested([GEMINI_MODEL]) or not may_leave(said):
+        return None
+    try:
+        reply = requests.post("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", headers={"Authorization": f"Bearer {key}"}, timeout=10,
+                              json={"model": GEMINI_MODEL, "messages": [{"role": "user", "content": prompt}], "max_tokens": max_tokens, "reasoning_effort": "minimal"})
+        if reply.ok:
+            return (reply.json()["choices"][0]["message"].get("content") or "").strip() or None
+        if reply.status_code < 500:                   # the limit is used up, or the key is wrong: no use asking again soon
+            _limits[GEMINI_MODEL] = time.monotonic() + (60 if reply.status_code == 429 and "PerDay" not in reply.text else 3600)
+        print(f"[GEMINI] Error {reply.status_code}")
+    except (requests.RequestException, ValueError, LookupError, AttributeError) as e:
+        print(f"[GEMINI] {type(e).__name__}")
+    return None
 
 
 def groq_extra(model):
@@ -281,14 +318,16 @@ def _ask_groq(content, max_tokens, model=GROQ_MODELS[0]):
     return None
 
 
-def ask_ai(prompt, max_tokens=500, model=None, hard=False):
+def ask_ai(prompt, max_tokens=500, model=None, hard=False, general=""):
     """Send exactly `prompt` and return the answer, or None. Unlike ask_ai_text it adds no JARVIS persona or past
-    conversation, and remembers nothing. `hard` is for Claude in auto mode; `model` always means that Groq model."""
+    conversation, and remembers nothing. `hard` is for Claude in auto mode; `model` always means that Groq model.
+    `general`: a general question you asked, which Gemini may answer without knowing who you are."""
     if model:
         return _ask_groq(prompt, max_tokens, model)
     big = max_tokens >= 2000
     first = uses_claude(hard)
     return (first and _ask_claude(prompt, big)) or _ask_groq(prompt, max_tokens) or (
+        general and not re.search(r"\bmy\b|\bmine\b", general, re.I) and ask_gemini(f"{about_me.basics()}\nAnswer in 1-4 plain spoken sentences, no Markdown. If you don't know, say so.\n\n{general}", general, max_tokens)) or (
         not first and uses_claude(chosen == "auto") and _ask_claude(prompt, big, quick=not (big or hard))) or None       # auto: each steps in for the other
 
 
@@ -321,8 +360,9 @@ def _vision_model():
     return None
 
 
-def ask_ai_text(prompt, max_tokens=None, use_context=True, hard=False):
-    """A conversational answer as JARVIS, knowing what was said before; None if no AI can be reached"""
+def ask_ai_text(prompt, max_tokens=None, use_context=True, hard=False, general=False):
+    """A conversational answer as JARVIS, knowing what was said before; None if no AI can be reached.
+    `general`: the prompt is only what you asked, so Gemini may step in for Groq"""
     context = get_context_for_query(prompt) if use_context else ""
     detailed = _wants_detail(prompt)
     answer_style = (
@@ -336,7 +376,7 @@ def ask_ai_text(prompt, max_tokens=None, use_context=True, hard=False):
         "tables or links. If the user asks for current information, be clear about what is known and do not invent "
         "facts. You can only talk here: never say you opened, made, sent, saved, learned, deleted or did something, or that you will do it from now on, and never offer a menu of things you might do. What JARVIS "
         "really did is in the conversation below.\n" + about_me.facts(prompt) + "\n" + (f"{context}\n\nUser query: {prompt}" if context else prompt), max_tokens or (900 if detailed else 400),
-        hard=hard or is_hard(prompt))
+        hard=hard or is_hard(prompt), general=prompt if general else "")
     return result
 
 

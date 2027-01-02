@@ -175,7 +175,7 @@ def _known(command):
         return ""
 
 
-def _build_prompt(command, context):
+def _build_prompt(command, context, known=None):
     catalog = "\n".join(f'- "{k}": {v}' for k, v in INTENTS.items())
     recent = context
     return f"""You are the intent router of JARVIS, a voice assistant. Work out what the user MEANS
@@ -231,7 +231,7 @@ Other rules:
   - The microphone is always on. Use "ignore" only for talk clearly meant for someone else. Any question,
     request, or half-finished request that JARVIS could answer is NOT "ignore", in English or Hindi.
 
-{_known(command)}{recent}
+{_known(command) if known is None else known}{recent}
 USER COMMAND: {command}
 
 JSON:"""
@@ -351,6 +351,16 @@ def _unsure(data):
         return True
 
 
+def _call_gemini(command):
+    """Gemini, while Groq's limit is used up. It gets the command alone, without what JARVIS knows or what was said before."""
+    import about_me
+    import ai
+    data = _parse(ai.ask_gemini(_build_prompt(command, "", about_me.basics()), command) or "")
+    if data:
+        print(f"[ROUTER] Gemini: {data.get('intent')}")
+    return data
+
+
 _rest_until = 0
 
 
@@ -394,7 +404,7 @@ def route(command):
         prompt = _build_prompt(command, context)
         if followup:
             prompt += "\n(Heard by the microphone without his name: it may be somebody else, a video, or misheard noise. If it isn't clearly a request, question or reply to JARVIS, use \"ignore\".)"
-        data = _call_groq(prompt)
+        data = _call_groq(prompt) or (None if followup else _call_gemini(command))      # never what the microphone overheard
         if not data or _unsure(data):
             data = _second_opinion(prompt) or data
         if not data:
