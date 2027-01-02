@@ -306,4 +306,4 @@ def test_every_feeling_has_a_face_gestures_and_words():
         code = f.read()
     for name, gestures in moods.FEELINGS.items():
         assert f"\n  {name}: (" in code.split("const FEELINGS")[1].split("const STATES")[0], name
-        assert LINES["feel_" + name] and all(f"\n  {g}: [" in code for g in gestures), name
+        assert LINES["feel_" + name] and all(f"\n  {g}: [" in code or f"\nGESTURES.{g} = [" in code for g in gestures), name
