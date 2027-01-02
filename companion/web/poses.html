@@ -1,0 +1,15 @@
+<!doctype html><meta charset="utf-8"><title>Agent pictures for games</title>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+<script type="module">
+// companion/draw_agents.py opens this once per agent and adds the strip to companion/agents/<name>.png
+import { Robot, STATES, POSES } from './robot.js';
+const skin = new URLSearchParams(location.search).get('skin'), W = 184, H = 192, c = document.createElement('canvas');
+const strip = Object.assign(document.createElement('canvas'), { width: W * POSES.length, height: H }), g = strip.getContext('2d'), r = new Robot(c, { pixelRatio: 2, skin });
+r.resize(W, H); r.camera.position.y += .32; r.camera.position.z = 11.8;       // as big and as low as in the first 8 pictures
+POSES.forEach((pose, i) => {
+  STATES.picture = () => ({ gaze: 0, bob: 0, ...pose }); r.set('picture');
+  for (let n = 0; n < 120; n++) { r.nextBlink = 9; r.blink = 0; r.step(1 / 60); }
+  r.render(); g.drawImage(c, i * W, 0, W, H);
+});
+window.strip = strip.toDataURL(); document.title = 'ready';
+</script>

@@ -256,7 +256,7 @@ _MINE = r"(?:my|the|that|this|your|our)(?: last| latest| new)? (?:figma(?: desig
 
 def handle(c, say):
     """What clearly is about Figma. "Open Figma" stays with the apps, and a website without the word Figma is built, not drawn."""
-    c = re.sub(r"^(?:(?:hey|ok|okay|jarvis|please|now|and|can you|could you)[, ]+)+|[ .!?]+$", "", c.strip(), flags=re.I)
+    c = re.sub(r"^(?:(?:hey|ok|okay|jarvis|please|now|and|can you|could you|i want you to|i'd like you to)[, ]+)+|[ .!?]+$", "", c.strip(), flags=re.I)
     if link := _LINK.search(c):
         said = _LINK.sub("", c).strip(" ,:")
         if not re.match(rf"{_CHANGE}\b", said, re.I):
@@ -295,7 +295,9 @@ def handle(c, say):
 
 
 def order(command, say):
-    """Sent here by the AI that understands commands (intent "design")"""
+    """Sent here by the AI that understands commands (intent "design"). A design that is there is only changed if they mean it."""
     if not handle(command, say):
         designs = _designs()
-        work(command, say, None if _NEW.match(command) or not designs else _meant(command, designs))
+        mine = re.search(rf"\b{_MINE}", command, re.I) or any(re.search(rf"\b{re.escape(d[0])}\b", command, re.I) for d in designs) \
+            or re.match(rf"(?:\W*(?:hey|jarvis|please|now)\b)*\W*{_CHANGE}\b.*\b(?:it|this|that|them)\b", command, re.I)
+        work(command, say, _meant(command, designs) if designs and mine and not _NEW.match(command) else None)

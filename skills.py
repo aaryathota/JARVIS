@@ -73,7 +73,27 @@ def _voice(plain, say):
     return False
 
 
+def _forget_last(plain, say):
+    """"Forget that": the newest thing he learned in the last ten minutes, a command or a fact"""
+    from datetime import datetime, timedelta
+    since = (datetime.now() - timedelta(minutes=10)).isoformat(timespec="seconds")
+    facts = [(m["created_at"], "fact", m) for m in long_memory.all_memories()[:1]]
+    new = max([x for x in [*facts, *((made, "skill", name) for name, made in learned.newest())] if x[0] >= since], default=None, key=lambda x: x[0])
+    if not new:
+        if plain.split()[-1] == "it" or "forget" not in plain:
+            return False                                # "delete that" can be about what is on the screen
+        say("I hadn't saved anything just now, so there's nothing to forget.")
+    elif new[1] == "fact":
+        long_memory.forget(new[2]["id"])
+        say(f"Forgotten: {new[2]['text']}.")
+    else:
+        learned.handle(f"forget the skill {new[2]}", say)
+    return True
+
+
 def _memory(c, plain, say):
+    if re.fullmatch(r"(?:actually |no |wait |oh |sorry )*(?:(?:forget|delete|remove|dont remember|dont save) (?:that|this)(?: (?:one|rule|memory|skill|command))?(?: and)? ?)+", plain) and _forget_last(plain, say):
+        return True
     if re.fullmatch(r"(?:what|who) (?:do|did|have) i (?:owe|promise|promised)(?: to)?(?: (?:people|anyone|anybody|everyone|someone))?|(?:what are|whats|are there|do i have)?(?: (?:my|any|the))? ?(?:promises|deadlines)(?: (?:do i have|coming up|this week))?|whats (?:due|coming up)(?: (?:soon|this week|next))?", plain):
         due = long_memory.due(60)
         say("Nothing I know of. Say remember that, with a day in it, and I'll keep track." if not due else

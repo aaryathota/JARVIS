@@ -146,6 +146,22 @@ const GESTURES = {
   juggle: [4, (p, t) => { const k = pulse(p, 0, .1, .9, 1); return { add: { balls: k, headPitch: -.1 * k, eyeX: 16 * sin(t * 5) * k, eyeY: -10 * k, lFwd: (1.0 + .25 * sin(t * 10)) * k, rFwd: (1.0 - .25 * sin(t * 10)) * k, lBend: .6 * k, rBend: .6 * k, mouth: k, mouthCurve: 4 * k } }; }],
 };
 
+// ------------------------------------------------------------------ the agents' extra pictures for fights and games (poses.html draws them, in this order, all facing right)
+const ANGRY_FACE = { eyeTop: 2, eyeBot: 44, eyeW: 50, eyeTilt: -.42, amber: 1, mouth: 1, mouthW: 18, mouthCurve: -12 };
+const POSES = [
+  { ...ANGRY_FACE, yaw: .45, lean: -.06, headPitch: .1, lOut: 1.0, lFwd: -.1, lBend: 1.8, rOut: 1.0, rFwd: -.1, rBend: 1.8 },
+  { ...ANGRY_FACE, yaw: .8, lean: -.2, rOut: .2, rFwd: 1.6, rBend: 0, lOut: .5, lFwd: -.5, lBend: 1.3, lLeg: .7, rLeg: -.3 },
+  { yaw: .95, lean: -.2, lLeg: 1.05, rLeg: -.75, lFwd: -.7, rFwd: 1.1, lBend: 1.1, rBend: 1.1, mouth: 1, mouthW: 15, mouthH: 7 },
+  { yaw: .95, lean: -.2, lLeg: -.75, rLeg: 1.05, lFwd: 1.1, rFwd: -.7, lBend: 1.1, rBend: 1.1, mouth: 1, mouthW: 15, mouthH: 7 },
+  { dizzy: 1, headRoll: .24, lean: .1, lOut: 1.1, rOut: 1.1, mouth: 1, mouthW: 15, mouthH: 7, mouthCurve: -9 },
+  { eyeTop: 8, eyeBot: 42, eyeTilt: .36, headPitch: .2, lOut: .2, rOut: .2, squash: -.05, mouth: 1, mouthW: 16, mouthCurve: -13 },
+  { ...CLOSED_EYES, headPitch: .16, lOut: .05, lFwd: 2.15, lBend: 1.5, rOut: .05, rFwd: 2.15, rBend: 1.5, mouth: 1, mouthW: 14, mouthCurve: 10 },
+  { eyeW: 50, eyeTop: 68, eyeBot: 64, headUp: .05, lOut: 1.5, rOut: 1.5, lUp: 1.2, rUp: 1.2, lBend: 0, rBend: 0, mouth: 1, mouthW: 12, mouthH: 13, mouthCurve: 0 },
+  { love: 1, blush: 1, headRoll: .12, lFwd: 1.0, lBend: 1.5, rFwd: 1.0, rBend: 1.5, mouth: 1, mouthW: 17, mouthCurve: 13 },
+];
+GESTURES.count = [5.4, (p, t) => { const k = pulse(p, 0, .08, .9, 1); return { add: { yaw: 2.9 * k, headPitch: .22 * k, headRoll: .06 * sin(t * 6) * k, lOut: .1 * k, lFwd: 1.9 * k, lBend: 1.2 * k, rOut: .1 * k, rFwd: 1.9 * k, rBend: 1.2 * k }, face: [CLOSED_EYES, k] }; }];       // turns his back and counts
+GESTURES.angry = [2.4, (p, t) => { const k = pulse(p, 0, .1, .85, 1); return { add: { lOut: .6 * k, lBend: 1.5 * k, rOut: .6 * k, rBend: 1.5 * k, headPitch: .1 * k, x: .02 * sin(t * 40) * k, amber: k }, face: [ANGRY_FACE, k] }; }];
+
 // ------------------------------------------------------------------ geometry helpers
 const gradPow = (v, r, n) => sign(v) * pow(abs(v / r), n - 1) / r;
 function blob(a, b, c, n, seg = 72) {          // a sphere pushed towards a rounded box ("superellipsoid"), with exact normals
@@ -453,4 +469,4 @@ export class Robot {
 
   render() { this.renderer.render(this.scene, this.camera); }
 }
-export { STATES, GESTURES, SKINS, FEELINGS };
+export { STATES, GESTURES, SKINS, FEELINGS, POSES };

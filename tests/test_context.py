@@ -156,7 +156,7 @@ def test_old_talk_is_not_context():
 @pytest.mark.parametrize("text,name", [
     ("run my sub-agents", "agents"), ("stop the agents", "agents_home"), ("stop sub agents", "agents_home"), ("stop the subagents", "agents_home"), ("agents go back", "agents_home"),
     ("tell the agents to go home", "agents_home"), ("stop everything", "stop_all"), ("stop the short", "stop_short"), ("cancel the upload", "stop_short"),
-    ("speak out to me", "aloud"), ("are you feeling playful", "feeling"), ("hello jarvis what are you doing", "status"), ("play tag", "tag"),
+    ("speak out to me", "aloud"), ("are you feeling playful", "feeling"), ("hello jarvis what are you doing", "status"), ("play tag", "play"),
     ("stop the music", None), ("play rock paper scissors", None), ("stop the timer", None)])
 def test_robot_commands(text, name):
     assert own_command(text) == name

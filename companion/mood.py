@@ -21,7 +21,7 @@ SLEEPY_AFTER = 6 * 60
 # how he feels when nothing is going on, and what he does then (gestures of robot.js)
 FEELINGS = {
     "playful": ["dance", "jump", "spin", "peekaboo", "hum", "wink", "flip"], "content": ["stretch", "hum", "peek", "wave", "wink", "sneeze"],
-    "proud": ["proud", "dance", "wink", "flip"], "loved": ["love", "shy", "giggle"], "dizzy": ["dizzy"], "sulky": ["sulk", "shake"],
+    "proud": ["proud", "dance", "wink", "flip"], "loved": ["love", "shy", "giggle"], "dizzy": ["dizzy"], "sulky": ["sulk", "shake", "angry"],
     "bored": ["sigh", "peekaboo", "sulk", "peek", "juggle"], "curious": ["peek", "read", "juggle"], "drowsy": ["yawn", "stretch", "sigh"],
 }
 BORED_AFTER = 150

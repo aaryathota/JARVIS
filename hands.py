@@ -459,7 +459,9 @@ Reply with only JSON: {{"shapes": [...]}} with {"40 to 80" if re.search(r"detail
 Give the shapes in the order you'd draw them, those of one colour after each other where you can. The paper is 100 wide and 100 high; 0,0 is the top left; stay between 6 and 94.
 Each shape is one of {{"line": [[x,y],[x,y],...]}} (use many points for curves), {{"oval": [centre x, centre y, half width, half height]}}, {{"box": [x,y,width,height]}},
 each with "color": one of {", ".join(_COLOURS)}. An oval, a box or a line that ends where it began can also have "fill": a colour, poured in at the end: give the main parts one unless they want only lines.
-What comes later lies in front. A line must not run on through something in front of it: end it at that edge. For shading put a smaller closed shape in a lighter or darker neighbour colour inside. Put the parts in the right places and sizes to each other.""", "shapes", 7000)
+What comes later lies in front. A line must not run on through something in front of it: end it at that edge. For shading put a smaller closed shape in a lighter or darker neighbour colour inside. Put the parts in the right places and sizes to each other.""" + ("""
+This one is a wireframe of a screen: a frame for the browser or phone, and in it boxes for the menu bar, the big picture (with a simple drawing of its subject in it), cards and buttons in two or three fitting colours, and short thick grey lines where text goes. Several frames or pages stand side by side, each with a clearly different layout."""
+        if not onto and re.search(r"\b(?:web ?sites?|web ?pages?|landing pages?|ui|wireframes?|mock ?ups?|(?:app|login) screens?|dashboards?)\b", what, re.I) else ""), "shapes", 7000)
     tasks.thread(lambda: say("On it." if onto else f"Let me draw {re.split(r',| (?:with|and (?:it|make|fill|color|colour)|that|which)' + chr(92) + 'b', what)[0]}."))          # he starts at once and talks meanwhile
     with _at_work():
         _paint(what, shapes, onto)
@@ -961,6 +963,43 @@ def _in_the_drawing(c):
         return _worked[0] == "Paint" and time.monotonic() - _worked[1] < 600 or find_window("") == drawing[0]
     more = re.match(r"(?:draw|sketch)\b.*\b(?:too|also|as well|next to|beside|behind|under|above|below|in front of|on top|on it|in it|there|inside|around|same|(?:to|on|in) the (?:left|right|middle|corner|top|bottom|sky|back\w*))\b", c)
     return bool(more and not re.search(r"\bin (?:word|excel)\b", c)) and (_worked[0] == "Paint" or find_window("") == drawing[0]) or editing(c) == "Paint" or bool(re.search(r"\b(?:in|to|on|from) (?:the |my |that )?(?:drawing|picture|paint)\b", c) and _EDIT.match(c))
+
+
+_IN_APP = re.compile(r"\s*\b(?:in|on|with|using|into|onto) (?:(?:the|my|a|an|new|ms|microsoft) )*(paint|word|excel|power ?point)(?: or .+)?$", re.I)
+_ORDER = re.compile(r"^(?:(?:hey|hi|ok|okay|jarvis|please|now|and|so|can you|could you|will you)[, ]+)*(?:(?:i (?:want|need|would like)|i'd like|let'?s)(?: you)?(?: to)? )?", re.I)
+
+
+def said_app(command, say):
+    """Something to draw or design "on Paint" or "in Word" is made there, whatever it is: a website drawn in Paint is not a job for Figma or the website builder"""
+    c = re.sub(r"[ .!?]+(?:please[ .!?]*)?$", "", command.strip())
+    what = _ORDER.sub("", c)
+    m = _IN_APP.search(what)
+    if not m or not (what != c and re.match(r"i\b|let", re.sub(r"^(?:(?:hey|hi|ok|okay|jarvis|please|now|and|so)[, ]+)+", "", c, flags=re.I), re.I) or re.match(r"(?:draw|sketch|design|make|create|show|give|do|plan|map|mock)\b", what, re.I)):
+        return False
+    design = re.search(r"\b(?:draw|sketch|design|mock ?up|wireframes?|ui|layout)\b", what[:m.start()], re.I)
+    if m[1].lower() != "paint":
+        if design:
+            import office
+            office.work(command, say)
+        return bool(design)
+    if _in_the_drawing(what.lower()) or re.match(r"(?:open|close|save|write|type|fill|click)\b", what, re.I):
+        return False
+    return _draw_for(say, re.sub(r"^(?:draw|sketch|design|make|create|show|give|do|plan)\b(?: (?:me|us)\b)? ?", "", what[:m.start()], flags=re.I) or what[:m.start()])
+
+
+def open_result(name, site, seconds=12):
+    """Click what was searched for in the results of that site. False if it isn't there."""
+    def there():
+        front = find_window("")
+        if site not in next((w[1].lower() for w in windows() if w[0] == front), ""):
+            return None
+        return next((c for c in _controls(front) if c[0].lower() == name.lower() and c[1] not in ("box", "tab")), None)
+    spot = _wait(there, seconds, .5)
+    if not spot:
+        return False
+    with _at_work():
+        _Mouse().click(*spot[2:])
+    return True
 
 
 def handle(c, say):

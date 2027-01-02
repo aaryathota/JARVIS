@@ -260,7 +260,7 @@ def _about_what_is_open(words):
 
 def clear_order(text):
     """It can hardly be anything but an order for a computer, so for a while after the last one it needs no name"""
-    return bool(re.match(r"(?:(?:please|now|and|then|ok|okay|no|can you|could you) )*(?:(?:undo|maximi[sz]e|minimi[sz]e)$|(?:open|close|maximi[sz]e|minimi[sz]e|draw|undo|save|search|play) \w+|(?:make|write|add|put|type|insert)\b.* (?:in|on) (?:excel|word|power ?point|figma|paint|notepad)\b)", _tidy(text), re.I))
+    return bool(re.match(r"(?:(?:please|now|and|then|ok|okay|no|can you|could you) )*(?:(?:undo|maximi[sz]e|minimi[sz]e)$|(?:open|close|maximi[sz]e|minimi[sz]e|draw|undo|save|search|play|click) \w+|(?:make|write|add|put|type|insert)\b.* (?:in|on) (?:excel|word|power ?point|figma|paint|notepad)\b)", _tidy(text), re.I))
 
 
 def for_him(text):
@@ -385,7 +385,7 @@ def _tidy(text):
     text = re.sub(r"\b((?:draw|sketch)\b.* (?:on|in|with)(?: ms| microsoft)?) (?:pint|paints|pain|point)\b", r"\1 Paint", text, flags=re.I)
     text = re.sub(r"\b(?:onwards?|on ward|on world)[.?!]*$", "on Word", text, flags=re.I)
     text = re.sub(r"^(?:v[ai]v[iu]+s|varvis|garvis|charvis|harvis|jarvius)\b", "Jarvis", text, flags=re.I)
-    text = re.sub(r"^Travis(?=,? (?:can|could|open|close|draw|make|play|what|search|write|add|minimi|maximi)\b)", "Jarvis", text, flags=re.I)
+    text = re.sub(r"^(?:Travis|Davis)(?=,? (?:can|could|open|close|click|draw|make|play|what|search|write|add|minimi[sz]e|maximi[sz]e)\b)", "Jarvis", text, flags=re.I)
     text = re.sub(r"^((?:hey )?Jarvis,? )(open|clos|maximi[sz]|minimi[sz])ed\b", lambda m: m[1] + m[2] + ("" if m[2].lower() == "open" else "e"), text, flags=re.I)      # "Jarvis, open the"
     text = _claude(text)
     text = re.sub(r"\bcloud(?= (?:app|code|desktop)\b)", "Claude", text, flags=re.I)

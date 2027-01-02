@@ -33,6 +33,13 @@ def skills():
         return {r["name"]: r["how"] for r in c.execute("SELECT name, how FROM skills ORDER BY made")}
 
 
+def newest():
+    """[(name, when)] of the last one"""
+    with connect() as c:
+        _table(c)
+        return [tuple(r) for r in c.execute("SELECT name, made FROM skills ORDER BY made DESC LIMIT 1")]
+
+
 def _norm(name):
     return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", "", name.lower())).strip()
 
@@ -42,7 +49,7 @@ def save(name, how):
     from companion.brain import own_command
     from workflow_manager import workflow_manager
     name = re.sub(r"^(?:my|the|a) | (?:right now|now|please)$", "", _norm(name))
-    if not 2 < len(name) <= 60 or own_command(name) or workflow_manager.find(name) or name.split()[0] in ("stop", "cancel"):
+    if not 2 < len(name) <= 90 or own_command(name) or workflow_manager.find(name) or name.split()[0] in ("stop", "cancel"):
         return "I can't use that name. Try another one."
     if long_memory._SECRET.search(how):
         return "That has a password or a code in it, so I won't keep it."
@@ -56,8 +63,11 @@ def find(command):
     """The skill a command names ("do my invoice thing", "movie night"), or None"""
     said = re.sub(r"^(?:(?:hey|ok|okay|jarvis|please|can you|could you|now) )+", "", _norm(command))
     said = re.sub(r" (?:please|right now|now|for me|again)$", "", said)
+    plain = lambda text: re.sub(r"\bwanna\b", "want to", re.sub(r"\bgonna\b", "going to", text))
     names = {said, *(m[1] for m in [re.fullmatch(r"(?:do|run|start|use|begin)(?: my| the)?(?: skill)?(?: called| named)? (.+?)(?: skill| thing)?", said)] if m)}
-    return next((n for n in skills() if n in names), None)
+    names, known = {plain(n) for n in names}, skills()
+    return next((n for n in known if plain(n) in names), None) \
+        or next((n for n in known if len(long_memory._words(said)) > 1 and plain(n).startswith(plain(said) + " ")), None)      # the first part of a long one
 
 
 def run(name, say):
@@ -70,8 +80,7 @@ def run(name, say):
     for n, step in enumerate(steps):
         if agent.control.is_cancelled():
             return False
-        quick = re.sub(r"^(?:open|play|put on|watch|start) (?:up )?(.+?) (?:on |in )?netflix$", r"search \1 on netflix", step, flags=re.I)
-        if not quick_commands.handle(quick, say):
+        if not quick_commands.handle(step, say):
             return agent.run(name, say, "\n".join(steps[n:]) + ("\nAlready done, don't repeat: " + "; ".join(steps[:n]) if n else ""))
     return True
 
@@ -176,8 +185,9 @@ def handle(c, say):
         return True
     if m := (re.fullmatch(r"(?:learn|teach you|i(?:'ll| will| want to)? teach you|let me teach you|add|make|create)(?: how to)?(?: (?:a|the|this))?(?: new)? skill(?:,? (?:called|named))?[:,]? ([^:]+?)(?:\s*[:,]\s*(.+))?", c, re.I | re.S)
              or re.fullmatch(r"learn how to ([^:]+?)\s*[:,]\s*(.+)", c, re.I | re.S) or re.fullmatch(r"(?:whenever|when|if|every time) i say [\"']?([^,\"':]+?)[\"']?\s*[,:]\s*(?:then |you should |i want you to |you )?(.+)", c, re.I | re.S)
+             or re.fullmatch(rf"(?:whenever|when|if|every ?time) i (?:say|tell you|mention)(?: to you)?(?: that)? (.+?),? (?:(?:then|please|you should|you must|i(?:'d| would)? (?:want|like|need) you to) )+({_DO}\b.+)", c, re.I | re.S)
              # speech has no commas: the phrase ends where the first thing to do begins
-             or re.fullmatch(rf"(?:whenever|when|if|every ?time) i say (?!(?:i(?: want to| wanna)?|lets|let's|to|time to) {_DO}\b)(\S+(?: \S+){{0,7}}?),? (?:then |you should |i want you to |you )?({_DO}\b.+)", c, re.I | re.S)
+             or re.fullmatch(rf"(?:whenever|when|if|every ?time) i (?:say|tell you)(?: that)? (?!(?:i(?: want to| wanna)?|lets|let's|to|time to) {_DO}\b)(\S+(?: \S+){{0,13}}?),? (?:then |you should |i want you to |you )?({_DO}\b.+)", c, re.I | re.S)
              or re.fullmatch(r"(?:whenever|when|every ?time) i say ((?:[\w']+ ?){1,4})()", c, re.I)):
         _told(_norm(m[1]), (m[2] or "").strip(), say)
         return True

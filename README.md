@@ -100,6 +100,18 @@ it is, who is on it and for how long. "What are you doing" lists them, "stop" en
 
 Call them by name ("Sage, research cars", "ask Penny to remind me at 6") or ask "who are your agents?" and "what does Vera do?".
 
+They also play. Say one of these, and whoever is free comes out for it; "stop" or "game over" ends it, and real work always comes first:
+
+| Say | What happens |
+| --- | --- |
+| "Play hide and seek" | JARVIS turns his back, counts, and flies around to find them. They peek over your window and from the edges of the screen |
+| "Play hide and seek with me" | You look for them: click everyone you see |
+| "Play tag" | One is it and chases the rest. "Play tag with me": you chase JARVIS with the mouse |
+| "Make Scout and Dash fight" | Shouting, a dust cloud, a dizzy loser, and they make up again |
+| "Race", "dance party", "play ball", "make a pyramid", "conga line" | The conga line follows your mouse |
+
+Click a free agent three times quickly and it loses its temper with the one next to it. With "playful" movement they now and then squabble by themselves, 15 minutes apart at least.
+
 "Stop the agents" sends them home and ends their work, except a Short that is being made: "stop the short" ends that. Ask "how long till the Short
 is done" for its progress, which is an estimate until the upload itself.
 

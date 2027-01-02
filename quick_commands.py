@@ -239,6 +239,16 @@ def handle(command, say):
             return True
         if _time_and_pc(c, say) or _navigate(c, say):
             return True
+        # one show or film on Netflix: search it there, and click it
+        if m := re.fullmatch(r"(?:open|launch|go to) netflix and (?:then )?(?:(?:open|play|find|put on|watch) )?((?:(?! and ).)+?) (?:on|in|within|inside) (?:it|netflix)"
+                             r"|(?:open|launch|go to) netflix and (?:then )?(?:open|play|find|put on|watch) ((?:(?! and ).)+)"
+                             r"|(?:open|play|put on|watch|start|find) (?:up )?((?:(?! and ).)+?) (?:on|in|within|inside|from) netflix", c):
+            what = m[1] or m[2] or m[3]
+            say(f"Opening {what} on Netflix.")
+            recent.search(what, "netflix")
+            if not hands.open_result(what, "netflix"):
+                say(f"I searched Netflix for {what}, but couldn't click it. Netflix may be asking who's watching.")
+            return True
         plain = c.replace("'", "")
         if recent.pick(plain, say) or recent.open_made(plain, say) or recent.what_happened(plain, say) or _play(c, say) or _search(c, say) or hands.handle(c, say):
             return True

@@ -32,7 +32,7 @@ from video_format import normalize as normalize_format
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-ROBOT = ("sleep", "quiet", "unquiet", "tag", "come", "roam", "home", "trick", "feeling", "status", "agents", "agents_home", "centre", "settings", "memory")
+ROBOT = ("sleep", "quiet", "unquiet", "tag", "play", "come", "roam", "home", "trick", "feeling", "status", "agents", "agents_home", "centre", "settings", "memory")
 # the intents whose command may be put in clearer words
 _CLEARER = {"open_website", "play_music", "directions", "weather", "news", "restaurant", "hands", "agent", "chat"}
 SURE = 0.7               # below this a second AI is asked
@@ -54,7 +54,7 @@ INTENTS = {
     "alerts": "Create or manage alerts / notifications.",
     "todo": "To-do list and tasks.",
     "expense": "Track expenses, spending, budget.",
-    "memory_save": "Remember / save a fact or note for later.",
+    "memory_save": "An order to remember / save a fact or note for later. Just telling something about themselves is chat.",
     "memory_recall": "Recall something the user told JARVIS earlier.",
     "decision": "User wants advice to make a decision.",
     "suggestions": "User wants ideas / tips / suggestions on a topic. target = the topic.",
@@ -88,8 +88,9 @@ INTENTS = {
     "agent": "A whole job of several steps that needs real websites, or websites and files together, done for the user from start to finish: compare products or prices and list them, "
              "find flights, hotels, jobs or courses that fit, collect things from sites into Excel, fill in an online form. Not one simple step, and not a plain question.",
     "office": "Write or change something in Microsoft Word, Excel or PowerPoint: a document, letter, report, spreadsheet, budget, table, formula, chart, presentation or slide.",
-    "design": "Draw or change a design in Figma: a mockup of a website or app screen. Only if Figma, a mockup or a design made there is meant; a website that should work is website_builder.",
-    "robot": "About JARVIS himself, the little robot on the screen. target = exactly one of: " + ", ".join(ROBOT) + ". tag = any chasing or hiding game with him; "
+    "design": "Draw or change a design in Figma: a mockup of a website or app screen. Only if Figma, a mockup or a design made there is meant; a website that should work is website_builder. Never if Paint or Word is named: a drawing in Paint is hands, a document in Word is office.",
+    "robot": "About JARVIS himself, the little robot on the screen. target = exactly one of: " + ", ".join(ROBOT) + ". tag = a chasing game with him; "
+             "play = his agents play together or fight: hide and seek, tag, a race, a dance party, ball, a pyramid, a conga line; "
              "sleep = he should rest or stop listening for now; quiet = he should talk less.",
     "ignore": "Overheard talk that is NOT addressed to JARVIS: people talking to each other, a TV or video "
               "playing, a phone call, random fragments of a story. JARVIS stays silent.",

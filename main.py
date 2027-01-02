@@ -640,7 +640,7 @@ def execute(command):
         learned.run(name, speak_and_ui)
         return
     # before apps and windows: "open Smart Search" is the project he built, and "draw a login screen in Figma" isn't for Paint
-    if builder.handle(original_command, speak_and_ui) or designer.handle(original_command, speak_and_ui):
+    if hands.said_app(original_command, speak_and_ui) or builder.handle(original_command, speak_and_ui) or designer.handle(original_command, speak_and_ui):
         return
     if name := workflow_manager.find(command):
         jarvis_events.emit("intent", name="workflow")
@@ -712,6 +712,8 @@ def execute(command):
     if intent == "research" and target and "research" in command:      # said in a way skills.py didn't recognise
         skills.research(target, speak_and_ui)
         return
+    if intent == "memory_save" and not re.search(r"\b(?:remember|save|note|keep|store|memor\w+|don'?t forget)\b", command):
+        intent = "chat"                                # "I am a scientist" is talk, not an order to write it down
     print(f"[EXECUTE] Intent detected: {intent}")
     jarvis_events.emit("intent", name=intent)
 
@@ -1203,7 +1205,7 @@ def execute(command):
     if intent == "memory_save":
         try:
             data = re.sub(r"^(?:please )?(?:remember|save|note)(?: that| this)?\s+", "", original_command, flags=re.I)
-            speak(f"I'll remember that: {data}" if long_memory.remember(data)
+            speak(f"Saved about you: {data}. I use it in my answers. Say forget that if it's wrong." if long_memory.remember(data)
                   else "I don't save passwords, card numbers or codes.")
         except:
             speak("Could not save to memory")

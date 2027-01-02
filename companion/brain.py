@@ -16,12 +16,15 @@ import traceback
 
 import jarvis_events
 import tasks
+from companion import games
 from companion import mood
 
 _POLITE = r"(?:(?:hey|hi|hello|yo|ok|okay|no|so|and|now)[, ]+)*(?:jarvis[, ]+)?(?:(?:can|could|will) you )?(?:please )?"
 _CREW = r"(?:(?:all )?(?:of )?(?:my|the|your|these|those) )?(?:sub[- ]?)?(?:agents?|crew)"
 _SHORT = r"(?:(?:the|my|today'?s|making the|making my|that|this|plan|youtube) )*(?:shorts?|videos?|uploads?|uploading|clips?|plan)"
 _NAMES = "|".join(tasks.AGENTS)
+_WHO = rf"(?:{_CREW}|(?:{_NAMES})(?:(?:,? and|,|&) (?:{_NAMES}))*|you(?: guys| all| two)?|them|everyone|everybody|(?:the )?(?:ro)?bots)"
+_LET = rf"(?:(?:let'?s|let us|i want(?: to)?|(?:let|make|tell|ask|have|get|i want) {_WHO}(?: to)?|{_WHO})(?: all)?(?: (?:go|do|have))?)"
 _OWN = [                                                     # commands about the robot himself
     (r"(?:just )?(?:stop|cancel)(?: stop)*(?: now)?(?: jarvis)?|stop(?: [a-z]+){0,3} stop|(?:stop (?:talking|speaking|reading|it|that)|cancel (?:it|that)|be quiet|shut up|never ?mind|let'?s stop|(?:that'?s )?enough)(?: now)?(?: jarvis)?", "stop"),
     (r"(?:shut ?down|power off|switch off|turn off|quit|exit|close)(?: (?:jarvis|yourself|everything|now|(?:the )?(?:(?:entire|whole|full) )?system))+|shut ?down|quit|exit|(?:shut|turn|switch) (?:yourself|jarvis|everything|the system) (?:down|off)|good ?bye(?: jarvis)?", "shut_down"),
@@ -43,7 +46,8 @@ _OWN = [                                                     # commands about th
     (rf"(?:what (?:are|is) (?:you|{_CREW}) (?:doing|working on|up to)|what'?s running)(?: (?:right )?now)?", "status"),
     (r"(?:speak|talk)(?: out)?(?: loud| aloud)?(?: (?:to|with) me)?(?: again)?|say (?:it|something)(?: out)? (?:loud|aloud)|why (?:are|aren'?t) you (?:not )?(?:talking|speaking|so quiet|quiet|silent)(?: to me)?|unmute yourself", "aloud"),
     (r"(?:are you (?:feeling )?(?:playful|bored|happy|sad|lonely|tired|okay|ok|angry)|how (?:are|do) you feel(?:ing)?|what'?s your mood)(?: (?:today|right now|now))?", "feeling"),
-    (r"(?:let'?s |let us )?play (?:tag|catch)(?: with me)?|catch me", "tag"),
+    (r"(?:stop|end) (?:the |this |that |your )?(?:game|games|fight|fighting|race|racing|dancing|party)|break it up|game over|no (?:more )?fighting", "game_over"),
+    (rf"(?:{_LET},? )?(?:{games.PLAY})", "play"),
     (r"come (?:here|to me|over here)", "come"),
     (r"(?:go|walk|roam|run|wander) around(?: (?:my|the) (?:screen|laptop|desktop))?|explore", "roam"),
     (r"go (?:home|to your (?:corner|place|spot))", "home"),
@@ -242,7 +246,7 @@ class Brain:
             self.voice.attend()
         result = mood.outcome(task.intent, task.replies, crashed, task.cancel.is_set())
         self.tell("done", {"result": result, "ignored": task.ignored, "crashed": crashed, "agent": task.agent})
-        if task.replies and not task.ignored and not file and task.intent in ("chat", "", "unknown", "suggestions", "decision"):
+        if task.replies and not task.ignored and not file and not followup and task.intent in ("chat", "", "unknown", "suggestions", "decision"):
             self._learn(text)
 
     def _learn(self, text):

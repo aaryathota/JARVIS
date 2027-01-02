@@ -9,18 +9,20 @@ import math
 import os
 import queue
 import random
+import re
 import sys
 import threading
 import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 
-from PySide6.QtCore import QObject, QPoint, QTimer, Qt
+from PySide6.QtCore import QObject, QPoint, QPointF, QTimer, Qt
 from PySide6.QtGui import QAction, QActionGroup, QCursor, QGuiApplication, QIcon
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QMessageBox, QSystemTrayIcon
 
 import instance
 import tasks
+from companion import games
 from companion import mood as moods
 from companion import settings as store
 from companion import windows
@@ -34,6 +36,37 @@ from companion.services import Services
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 EDGE = 46                                            # closer than this to an edge: dock to it
+
+
+class Host:
+    """JARVIS in the games of his agents (games.py)"""
+
+    def __init__(self, owner):
+        self.owner = owner
+
+    def gesture(self, name):
+        self.owner.robot.js("gesture", name)
+
+    def bubble(self, text):
+        self.owner.bubble_say(text)
+
+    def say(self, text):
+        self.owner.tell_user(text)
+
+    def fly(self, to):
+        """Next to that place, on the side with more room"""
+        robot, area = self.owner.robot, self.owner.robot.screen().availableGeometry()
+        x = to.x() + 40 if to.x() < area.center().x() else to.x() - 40 - robot.width()
+        self.owner._fly(QPoint(int(min(max(x, area.left()), area.right() - robot.width())), int(min(max(to.y() - robot.height() / 2, area.top()), area.bottom() - robot.height()))), "peek", speed=1000)
+
+    def flying(self):
+        return self.owner._flying
+
+    def window(self):
+        return windows.front_window(self.owner.robot.screen())
+
+    def mouse(self):
+        return QPointF(QCursor.pos())
 
 
 class Companion(QObject):
@@ -73,6 +106,9 @@ class Companion(QObject):
         self.bubble.opened.connect(lambda: self.open_panel())
         self.crew = Crew(self.robot, self._still)
         self.crew.talk.connect(self._agent_clicked)
+        self.crew.host = Host(self)
+        self.crew.playful = lambda: (self.settings["movement"] == "playful" and not self.focusing and not self.hushed and self.mood.state() in ("idle", "sleepy")
+                                     and not self.hidden_for_full_screen)
         self.robot.set_size(self.settings["size"])
         self._restore_place()
         app.screenRemoved.connect(lambda _: QTimer.singleShot(400, self._restore_place))
@@ -272,6 +308,8 @@ class Companion(QObject):
             which = {"stop": "", "stop_all": "all", "stop_short": "clipper"}.get(name) if name != "stop_agent" else next(a for a in tasks.AGENTS if a in data["text"].split())
             stopped = self.brain.cancel(which)
             self.robot.js("gesture", "nod")
+            if name in ("stop", "stop_all") and self._stop_game() and name == "stop" and not stopped:
+                return
             if name in ("stop_all", "stop_agent"):
                 self.crew.send_home() if which == "all" else self.crew.send_home([which])
             if any(t.agent == "clipper" for t in stopped):
@@ -306,6 +344,11 @@ class Companion(QObject):
             self.robot.js("gesture", random.choice(moods.FEELINGS[self.mood.feeling()]))
         elif name == "tag":
             self._start_tag()
+        elif name == "play":
+            self._play(data["text"])
+        elif name == "game_over":
+            if not self._stop_game():
+                self.bubble_say("Nobody is playing right now.")
         elif name in ("quiet", "unquiet"):
             self.change("quiet", name == "quiet")
             self.bubble_say("I'll keep quiet." if name == "quiet" else "I can talk again. Thank you.")
@@ -319,7 +362,7 @@ class Companion(QObject):
 
     def _agent_clicked(self, name):
         if name and not any(t["agent"] == name for t in self.crew.tasks):
-            self.crew.agents[name].happy_until = time.monotonic() + 1.2
+            self.crew.poke(self.crew.agents[name])
         else:
             self.open_panel()
 
@@ -595,6 +638,33 @@ class Companion(QObject):
     def _feel(self, name, seconds=240):
         self.mood.feel(name, seconds)
 
+    def _play(self, text):
+        """"Play hide and seek", "make Scout and Dash fight", "dance party" """
+        kind, names, you = games.wanted(text)
+        if kind == "tag" and you:
+            self._start_tag()
+        elif self._still():
+            self.tell_user("Our movement is switched off, so we can't play. Turn it on in the settings and we're in.")
+        elif kind == "dance" and not self.crew.out and re.search(r"\bdance(?: for me)?\W*$", text) and not names and not re.search(r"agents?|crew|everyone|everybody|you (?:all|guys)", text):
+            self.robot.js("gesture", "dance")
+        elif not self.crew.play(kind, names, you):
+            self.tell_user("They're too busy to play. Ask me again when the work is done.")
+        else:
+            self.tag = 0
+            self.tell_user(games.OPENING[kind + (" you" if you and kind == "hide" else "")])
+
+    def _stop_game(self):
+        if self.tag:
+            self.tag = 0
+            self._fly(self.home)
+            self.bubble_say("Okay, game over.")
+            return True
+        if not self.crew.stop_game():
+            return False
+        self.bubble_say("Okay, game over.")
+        self._fly(self.home)
+        return True
+
     def _start_tag(self):
         if self._still():
             self.tell_user("My movement is switched off, so I can't run. Turn it on in the settings and I'm in.")
@@ -630,7 +700,7 @@ class Companion(QObject):
             self.robot.js("gesture", "proud")
             self.bubble_say("Too slow! I win this one.")
         now, state = time.monotonic(), self.mood.state()
-        if (state not in ("idle", "sleepy") or self.robot._over or self._flying or self.bubble.controls or self._still() or self.tag
+        if (state not in ("idle", "sleepy") or self.robot._over or self._flying or self.bubble.controls or self._still() or self.tag or self.crew.game
                 or self.settings["energy"] < .1 or self.panel and self.panel.up or self.hidden_for_full_screen):
             self.next_idle = max(self.next_idle, now + random.uniform(6, 14))
             return
@@ -745,7 +815,7 @@ class Companion(QObject):
         import screen_reader
         private = lambda title: any(p.strip() and p.strip() in title.lower() for p in screen_reader.PRIVATE)
         front = windows.front_title()
-        free = (self.mood.state() in ("idle", "sleepy") and self.settings["talkative"] and not self.hushed and not self.tag
+        free = (self.mood.state() in ("idle", "sleepy") and self.settings["talkative"] and not self.hushed and not self.tag and not self.crew.game
                 and self._may_bubble() and not self.hidden_for_full_screen)
         if found := habits.look("" if private(front) else front, [t for t in windows.open_titles() if not private(t)], windows.idle_seconds(), free):
             self.robot.js("gesture", found[0])

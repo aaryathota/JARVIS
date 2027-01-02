@@ -213,7 +213,7 @@ def test_simple_steps_are_done_at_once_and_only_the_rest_needs_the_agent(monkeyp
     control.clear_cancel()
     learned.save("i wanna chill", "open Netflix and Open Friends on Netflix and set the volume to 50%")
     learned.run("i wanna chill", print)
-    assert quick == ["open Netflix", "search Friends on netflix", "set the volume to 50%"] and not rest
+    assert quick == ["open Netflix", "Open Friends on Netflix", "set the volume to 50%"] and not rest
     learned.save("homework", "open chrome and write my essay and mute")
     learned.run("homework", print)
     assert rest == ["write my essay\nmute\nAlready done, don't repeat: open chrome"]

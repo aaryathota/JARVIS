@@ -17,7 +17,7 @@ LINES = {
     "unclear": ["I missed that. One more time?", "Say that again?"],
     "love": ["Okay, you're officially my favourite.", "Best. Human. Ever.", "My circuits are melting."],
     "dizzy": ["Whoa... which way is up?", "The room is spinning.", "Please don't shake the robot."],
-    "feel_playful": ["Want to play tag? Just say so.", "I've got so much energy today!", "Rock, paper, scissors? I've been practising."],
+    "feel_playful": ["Want to play tag? Just say so.", "I've got so much energy today!", "Say: play hide and seek. I'll count.", "Say: dance party. I dare you."],
     "feel_content": ["Nice and calm today.", "I'm good. Just humming along.", "Everything's running fine over here."],
     "feel_proud": ["Did you see that? I did that.", "I'm pretty good at this."],
     "feel_loved": ["I'm having the best day.", "You're nice to me. I like that."],

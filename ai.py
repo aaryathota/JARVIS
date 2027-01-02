@@ -334,7 +334,7 @@ def ask_ai_text(prompt, max_tokens=None, use_context=True, hard=False):
     result = ask_ai(
         f"You are JARVIS, a practical assistant. {answer_style} Your answer is read aloud: plain sentences, no Markdown, "
         "tables or links. If the user asks for current information, be clear about what is known and do not invent "
-        "facts. You can only talk here: never say you opened, made, sent, saved or did something, and never offer a menu of things you might do. What JARVIS "
+        "facts. You can only talk here: never say you opened, made, sent, saved, learned, deleted or did something, or that you will do it from now on, and never offer a menu of things you might do. What JARVIS "
         "really did is in the conversation below.\n" + about_me.facts(prompt) + "\n" + (f"{context}\n\nUser query: {prompt}" if context else prompt), max_tokens or (900 if detailed else 400),
         hard=hard or is_hard(prompt))
     return result
