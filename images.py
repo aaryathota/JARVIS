@@ -8,6 +8,7 @@ import io
 import os
 import re
 import tempfile
+import threading
 import time
 import webbrowser
 from urllib.parse import quote_plus
@@ -32,7 +33,8 @@ _SHOW = re.compile(rf"(?:show|open)(?: me)? (?:some |the )?(?:google )?{_PICTURE
 _PASTE = re.compile(rf"(?:paste|put|insert) (?:it|this|that|the (?:copied )?{_PICTURE})(?: {_WHERE}| here| there)")
 _WHO = {"User-Agent": "desktop-assistant/1.0 (personal use)"}
 _STOCK = re.compile(r"alamy|dreamstime|shutterstock|istock|getty|depositphotos|123rf|ftcdn|adobe|vecteezy|freepik", re.I)      # watermarks
-_last = {"at": -999.0}                                # when he last copied a picture
+_commons_turn = threading.Lock()
+_last = {"at": -999.0, "commons busy": 0}                                # when he last copied a picture
 
 
 def page(what):
@@ -41,10 +43,18 @@ def page(what):
 
 # ---------------------------------------------------------------- without the browser
 def _commons(what):
-    """Wikimedia Commons: free to use, and no watermarks"""
-    pages = requests.get("https://commons.wikimedia.org/w/api.php", headers=_WHO, timeout=8, params={
-        "action": "query", "format": "json", "generator": "search", "gsrsearch": what + " filetype:bitmap", "gsrnamespace": 6, "gsrlimit": 6,
-        "prop": "imageinfo", "iiprop": "url", "iiurlwidth": 1600}).json()["query"]["pages"].values()
+    """Wikimedia Commons: free to use, and no watermarks. One search at a time, and none for ten minutes after it says it's busy."""
+    with _commons_turn:
+        if time.monotonic() < _last["commons busy"]:
+            return []
+        answer = requests.get("https://commons.wikimedia.org/w/api.php", headers=_WHO, timeout=8, params={
+            "action": "query", "format": "json", "generator": "search", "gsrsearch": what + " filetype:bitmap", "gsrnamespace": 6, "gsrlimit": 6,
+            "prop": "imageinfo", "iiprop": "url", "iiurlwidth": 1600})
+        found = answer.json() if answer.ok else {"error": answer.status_code}
+        if "error" in found:
+            print("[IMAGES] Commons is busy, so I use the web for ten minutes")
+            _last["commons busy"] = time.monotonic() + 600
+    pages = found.get("query", {}).get("pages", {}).values()
     return [(p["imageinfo"][0]["thumburl"], p["imageinfo"][0]["descriptionurl"]) for p in sorted(pages, key=lambda p: p["index"])]
 
 

@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from datetime import date
 
 import ai
 import tasks
@@ -23,7 +24,7 @@ def _problems(question, work, sources=""):
         "You are a strict checker. Find REAL mistakes in this work before the user gets it: wrong facts, wrong sums or logic, code that would fail, "
         "not answering what was asked, contradicting itself, " + ("anything the sources below don't say, " if sources else "")
         + "or claiming that something was opened, sent, saved or done (it can only talk). Style, length and missing extras are NOT mistakes. "
-        "Something newer than what you know is NOT a mistake. If you are not sure, leave it out. Reply with only JSON: "
+        f"Today is {date.today():%d %B %Y}: something newer than what you know is NOT a mistake, and neither is a blank in [brackets] or a source you can't look up. If you are not sure, leave it out. Reply with only JSON: "
         '{"mistakes": ["what is wrong and what is right, in one sentence", ...]}  with an empty list when it is fine.\n\n'
         f"ASKED: {question[:1500]}\n\nWORK:\n{work[:7000]}" + (f"\n\nSOURCES:\n{sources[:9000]}" if sources else ""), 900, model=CHECK_WITH)
     try:

@@ -66,7 +66,7 @@ def _search(words):
     try:
         from ddgs import DDGS
         return [{"title": r["title"], "url": r["href"], "about": r.get("body", "")[:200]}
-                for r in DDGS(timeout=8).text(words, region="in-en", max_results=7)]
+                for r in DDGS(timeout=8).text(words, region="in-en", max_results=7) if r["href"]]
     except Exception as e:
         print(f"[RESEARCH] Search skipped: {type(e).__name__}")
         return []

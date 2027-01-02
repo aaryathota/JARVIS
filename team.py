@@ -6,6 +6,7 @@ checks what they found, and Dash makes the finished thing out of it.
 
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import jarvis_events
 import tasks
@@ -17,7 +18,7 @@ _ANY = re.compile(r"(?:whatever|anything|surprise me|you (?:choose|pick|decide)|
 def _facts(question):
     def work(topic, got):
         import deep_research
-        return deep_research.look_up(question.format(topic)) or ""
+        return deep_research.look_up(question.format(topic) + " Leave out figures that are years old.") or ""
     return work
 
 
@@ -101,9 +102,10 @@ def _downloads(topic, got):
 def _check(topic, got):
     """What Sage and Clipper brought, without the mistakes"""
     import checker
-    for name in ("sage", "clipper"):
-        if got.get(name):
-            got[name], _ = checker.check(f"Notes about {topic}", got[name])
+    names = [n for n in ("sage", "clipper") if got.get(n)]
+    with ThreadPoolExecutor(2) as pool:
+        for name, (text, _) in zip(names, pool.map(lambda n: checker.check(f"Notes about {topic}", got[n], keep="Keep blanks in [brackets] as they are."), names)):
+            got[name] = text
     return "checked"
 
 

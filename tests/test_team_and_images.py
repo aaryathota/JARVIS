@@ -13,6 +13,7 @@ import office
 import sending
 import tasks
 import team
+from checker import _problems          # the real one: conftest replaces it for every test
 
 
 @pytest.mark.parametrize("said,name,topic", [
@@ -47,6 +48,17 @@ def test_they_work_at_the_same_time_and_hand_over(monkeypatch):
                         [("dash", "d", lambda t, got: f"Made from {got['sage']}")]])
     assert team.run("research_kit", "tea", said.append)
     assert said[-1].startswith("Made from facts on tea") and "video" in said[-1]
+
+
+def test_vera_checks_both_texts_at_once_and_knows_the_date(monkeypatch):
+    import checker
+    both, asked = threading.Barrier(2, timeout=3), []
+    monkeypatch.setattr(checker, "_problems", _problems)
+    monkeypatch.setattr(checker.ai, "ask_ai", lambda prompt, *a, **k: asked.append(prompt) or both.wait() is None or '{"mistakes": []}')
+    got = {"sage": "facts", "clipper": "Welcome to [business name]", "tube": "video"}
+    assert team._check("tea", got) == "checked"
+    assert got == {"sage": "facts", "clipper": "Welcome to [business name]", "tube": "video"} and len(asked) == 2
+    assert all(time.strftime("%B %Y") in p and "[brackets]" in p for p in asked)
 
 
 def test_stop_stops_all_of_them(monkeypatch):
@@ -93,6 +105,13 @@ def test_paste_it_later(monkeypatch):
     got = []
     monkeypatch.setattr(images, "paste", lambda w, say: got.append(w))
     assert images.handle("now paste it in word", print) and images.handle("paste the image here", print) and got == ["word", ""]
+
+
+def test_a_busy_commons_is_left_alone_for_a_while(monkeypatch):
+    asked = []
+    monkeypatch.setitem(images._last, "commons busy", 0)
+    monkeypatch.setattr(images.requests, "get", lambda *a, **k: asked.append(1) or type("A", (), {"ok": False, "status_code": 429})())
+    assert images._commons("tea") == images._commons("milk") == [] and len(asked) == 1
 
 
 def test_only_real_large_pictures_are_kept(tmp_path, monkeypatch):
