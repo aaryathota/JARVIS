@@ -169,7 +169,7 @@ Your home city and the caption style are in `settings.json`. The old web dashboa
 *Word and Excel* (they have to be installed):
 - "Write a leave letter in Word for two days", "make a budget sheet in Excel with a pie chart"
 - With a file open: "add a total row in Excel", "make the second paragraph of my Word document shorter". The AI you chose reads that file to do it
-- "Undo that", "save the document as leave letter" (into Documents, JARVIS). He never saves until you ask and never runs macros. Google Sheets isn't supported
+- "Undo that", "save the document as leave letter" (into Documents, JARVIS). He writes while you watch, scrolls to where he is working, never saves until you ask and never runs macros. Google Sheets isn't supported
 
 *Workflows:* "run my morning routine", "start study session", "coding session", "channel check", "client work", "take a break", "wind down".
 Change them or add your own under Tools.

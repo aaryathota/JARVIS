@@ -159,8 +159,10 @@ def test_a_new_file_or_the_open_one():
 
 def test_undo_is_his_only_after_office_work(monkeypatch):
     said, undone = [], []
-    monkeypatch.setitem(office._last, "undo", lambda: undone.append(1))
-    assert office.handle("undo that", said.append) and undone == [1]
+    book, other = types.SimpleNamespace(FullName="Marks"), types.SimpleNamespace(FullName="Yours")
+    monkeypatch.setattr(office, "_app", lambda name, start: types.SimpleNamespace(Workbooks=[other, book]))
+    monkeypatch.setattr(office, "_last", {"app": "Excel", "file": "Marks", "undo": undone.append})
+    assert office.handle("undo that", said.append) and undone == [book] and said == ["Undone."]
     assert not office.handle("undo that", said.append)
 
 
@@ -168,7 +170,23 @@ def test_a_change_that_breaks_a_formula_is_taken_back_and_done_again(monkeypatch
     tried, sheet = [], types.SimpleNamespace(ActiveSheet=None)
     monkeypatch.setattr(office, "change_sheet", lambda book, plan: tried.append(plan) or 1)
     monkeypatch.setattr(office, "_errors", lambda s: ["B5"] if tried and tried[-1] == "bad" else [])
-    monkeypatch.setitem(office._last, "undo", lambda: tried.append("undone"))
-    monkeypatch.setattr(office, "_plan_change", lambda *a, hard: "good" if hard else None)
+    monkeypatch.setitem(office._last, "undo", lambda book: tried.append("undone"))
+    monkeypatch.setattr(office, "_plan_change", lambda *a: "good")
     office._change_and_check(sheet, "bad", "add books")
     assert tried == ["bad", "undone", "good"]
+
+
+@pytest.mark.parametrize("said,address", [("e1:e7", "E1:E7"), ("$A$1:$B$3", "A1:B3"), ("B2", "B2"), ("A1:B2:C3", ""), ("A:A", ""), ("Sheet2!A1", ""), (None, "")])
+def test_ranges_from_the_ai_are_checked(said, address):
+    assert office._range(said) == address
+
+
+def test_a_long_sheet_is_read_to_its_end_and_copied_formulas_once():
+    def sheet(rows):
+        cells = lambda r, c: types.SimpleNamespace(Address=f"${'ABC'[c - 1]}${r}")
+        used = types.SimpleNamespace(Row=1, Column=1, Formula=tuple((f"n{r}", r, f"=B{r}*2") for r in range(1, rows + 1)), FormulaR1C1=tuple((f"n{r}", r, "=RC[-1]*2") for r in range(1, rows + 1)))
+        return types.SimpleNamespace(UsedRange=used, Cells=cells)
+    text, cut = office._cells_of(sheet(50))
+    assert not cut and text.startswith("C1:C50 = =B1*2 (copied down)") and "row 50: A=n50 | B=50" in text and text.count("*2") == 1
+    text, cut = office._cells_of(sheet(900))
+    assert cut and "row 900:" in text and "row 400:" not in text
