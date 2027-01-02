@@ -218,6 +218,7 @@ LOUD, HUSH = b"\x00\x20" * voice.BLOCK, bytes(voice.BLOCK * 2)
 @pytest.fixture
 def mic(monkeypatch):
     monkeypatch.setattr(voice.sr, "Microphone", FakeMicrophone)
+    monkeypatch.setattr(voice, "_ClearMicrophone", FakeMicrophone)
     monkeypatch.setattr(voice, "_Detector", FakeDetector)
     monkeypatch.setattr(voice, "_ear", voice._Ear())
     monkeypatch.setattr(voice, "transcribe", lambda sound: f"{len(sound) // len(HUSH)} blocks")

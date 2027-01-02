@@ -18,6 +18,7 @@ import tempfile
 import time
 from groq import Groq
 from dotenv import load_dotenv
+import about_me
 import jarvis_events
 from conversation_memory import get_context_for_query
 
@@ -44,6 +45,15 @@ _HARD = re.compile(r"\b(?:code|coding|algorithm|recursi(?:on|ve)|time complexity
 def is_hard(text):
     """Is this a question for Claude? The router's own judgement is added to this for spoken commands."""
     return _wants_detail(text) or len(text) > 400 or bool(_HARD.search(text))
+
+
+_UNSURE = re.compile(r"\b(?:(?:don't|do not|can't|cannot|can not|unable to) (?:have|know|access|look|browse|see|provide|check|get|give)[^.]{0,40}\b(?:live|real[- ]time|current|latest|up[- ]to[- ]date|internet|web|prices?|recent|information|details)"
+                     r"|(?:as of|since|after) my (?:last|latest|knowledge|training)|knowledge cut-?off|don't have (?:any )?(?:information|details|data) (?:on|about)|not (?:aware of|familiar with))", re.I)
+
+
+def doesnt_know(answer):
+    """Did the AI answer that it can't know this? Then the web may"""
+    return bool(_UNSURE.search((answer or "").replace("’", "'")))
 
 
 def _wants_detail(prompt):
@@ -205,7 +215,7 @@ def ask_ai_text(prompt, max_tokens=None, use_context=True, hard=False):
         f"You are JARVIS, a practical assistant. {answer_style} Your answer is read aloud: plain sentences, no Markdown, "
         "tables or links. If the user asks for current information, be clear about what is known and do not invent "
         "facts. You can only talk here: never say you opened, made, sent, saved or did something, and never offer a menu of things you might do. What JARVIS "
-        "really did is in the conversation below.\n\n" + (f"{context}\n\nUser query: {prompt}" if context else prompt), max_tokens or (900 if detailed else 400),
+        "really did is in the conversation below.\n" + about_me.facts(prompt) + "\n" + (f"{context}\n\nUser query: {prompt}" if context else prompt), max_tokens or (900 if detailed else 400),
         hard=hard or is_hard(prompt))
     return result
 

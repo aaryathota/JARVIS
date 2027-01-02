@@ -93,6 +93,7 @@ class Companion(QObject):
         self.slow.start()
         self.robot.show()
         self.robot.js("gesture", "stretch")
+        sys.setswitchinterval(.001)                   # drawing waits at most 1 ms for the other threads, so he moves evenly while he works
         self.brain.start(run_plan)
 
     # ------------------------------------------------------------ what JARVIS reports
@@ -248,7 +249,9 @@ class Companion(QObject):
 
     def _on_own(self, data):
         name = data["name"]
-        if name in ("stop", "stop_all", "stop_agent", "stop_short"):
+        if name == "shut_down":
+            self.quit(ask=False)
+        elif name in ("stop", "stop_all", "stop_agent", "stop_short"):
             which = {"stop": "", "stop_all": "all", "stop_short": "clipper"}.get(name) if name != "stop_agent" else next(a for a in tasks.AGENTS if a in data["text"].split())
             stopped = self.brain.cancel(which)
             self.robot.js("gesture", "nod")
@@ -322,7 +325,7 @@ class Companion(QObject):
         self._speak(text)
 
     def _on_quit(self, _):
-        self.quit()
+        self.quit(ask=False)                         # you said it: no question
 
     # ------------------------------------------------------------ requests from pages, tray and keys
     def ui(self, name, value=None):
@@ -452,7 +455,7 @@ class Companion(QObject):
         lively = state not in ("idle", "sleepy", "sleeping") or self.robot._over
         self.robot.zoom = .68 if asleep else 1.0 if lively else .9
         self.robot.put("zoom", self.robot.zoom)
-        self.robot.put("fps", 0 if not self.robot.isVisible() else 8 if asleep else 60 if lively else 30)
+        self.robot.put("fps", 0 if not self.robot.isVisible() else 24 if asleep else 60)
 
     def _may_bubble(self):
         return self.robot.isVisible() and not self.mood.dragging and not (self.panel and self.panel.up)
@@ -912,10 +915,10 @@ class Companion(QObject):
         self.push("status", self.snapshot())
 
     # ------------------------------------------------------------ quit
-    def quit(self):
+    def quit(self, ask=True):
         if self.stopping:
             return
-        if self.job and self.job["running"]:
+        if ask and self.job and self.job["running"]:
             answer = QMessageBox.question(None, "JARVIS", "JARVIS is still making a video. Quit and lose that work?")
             if answer != QMessageBox.Yes:
                 return
@@ -937,7 +940,19 @@ class Companion(QObject):
                 window.hide()
         self.tray.hide()
         self.brain.thread.join(1.5)                  # lets the microphone close properly
+        _end_helpers()
         self.app.quit()
+
+
+def _end_helpers():
+    """The programs JARVIS started to work for him (video tools, Claude) would otherwise go on after he is closed. What he opened for you stays."""
+    import psutil
+    for child in psutil.Process().children(recursive=True):
+        try:
+            if child.name().lower().removesuffix(".exe") in ("ffmpeg", "ffprobe", "yt-dlp", "claude", "deno"):
+                child.kill()
+        except psutil.Error:
+            pass
 
 
 def _windows_animations_off():

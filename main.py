@@ -15,7 +15,7 @@ from datetime import datetime
 from urllib.parse import quote
 
 from voice import listen, stop_listening
-from ai import ask_ai_text, decide_action, is_hard, is_casual_query, handle_casual_query
+from ai import ask_ai_text, decide_action, doesnt_know, is_hard, is_casual_query, handle_casual_query
 try:
     import intent_router  # AI intent understanding (falls back to keywords if unavailable)
     ROUTER_AVAILABLE = True
@@ -24,6 +24,8 @@ except Exception as _router_error:
     ROUTER_AVAILABLE = False
 from actions import *
 import checker
+import deep_research
+import inbox
 import long_memory
 import recent
 from utils import speak
@@ -346,6 +348,9 @@ def get_ai_intent(command):
         if result["intent"] in ("website_builder", "project_starter") and not asks_to_build(command):
             print("[INTENT] You didn't ask me to build anything, so this gets an answer")
             result.update(intent="chat", open_browser=False)
+        if result["intent"] == "stop_system" and not re.search(r"\b(?:shut|close|quit|exit|power|turn|switch|bye|goodbye|terminate|end)\b", command):
+            print("[INTENT] Stop, not shut down")
+            result.update(intent="chat", quick_reply="Okay.")
         _route.now = result
         data = intent_router.to_intent_data(result, command)
         print(f"[INTENT] AI router -> {data['intent']} ({result['source']}, "
@@ -497,28 +502,6 @@ def smart_handle_reminder(command):
         if re.search(r"\b(?:every|daily|weekly)\b", command):
             reply += " Just this once: I can't repeat reminders yet."
         speak_and_ui(reply)
-
-# -----------------------
-# EMAIL CHECK - Smart email checking
-# -----------------------
-def check_emails_smart():
-    """Read unread email subjects once, only after an explicit request."""
-    try:
-        subjects = check_emails()
-        if not subjects:
-            print("[EMAIL] No unread emails")
-            speak("You have no unread emails.")
-            return True
-        print(f"[EMAIL] Found {len(subjects)} unread email(s)")
-        speak(f"You have {len(subjects)} unread email(s).")
-        for subject in subjects:
-            if shutdown_event.is_set():
-                return False
-            speak(subject)
-        return True
-    except Exception as e:
-        print(f"[EMAIL ERROR] {str(e)}")
-        return False
 
 # -----------------------
 # AI-POWERED EMAIL SYSTEM  
@@ -1152,8 +1135,7 @@ def execute(command):
     # -----------------------
     if intent == "check_email":
         try:
-            check_emails_smart()
-            speak("Your emails have been checked")
+            speak_and_ui(inbox.answer(original_command))
         except Exception as e:
             print(f"[EMAIL CHECK ERROR] {e}")
             speak("Could not check emails")
@@ -1724,11 +1706,18 @@ def execute(command):
         # For everything else: ask the AI
         print("[AI] Asking...")
         hard = _route.now.get("hard", False) or is_hard(command)
-        response = ask_ai_text(original_command, hard=hard)
+        words = _route.now.get("search", "")
+        response = deep_research.look_up(original_command, words) if words else None
+        looked = bool(response)
+        if not looked:
+            response = ask_ai_text(original_command, hard=hard)
+            if doesnt_know(response) and not words:
+                response = deep_research.look_up(original_command) or response
+                looked = True
         if not response or not response.strip():
             speak_and_ui("I couldn't reach the AI just now. Try again in a minute.")
             return
-        if hard:
+        if hard and not looked:
             response, _ = checker.check(original_command, response, keep="It is read aloud: plain sentences, no Markdown.")
         
         # Personalize if ML is available

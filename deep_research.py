@@ -17,7 +17,7 @@ import subprocess
 import time
 import webbrowser
 import xml.etree.ElementTree as ET
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime
 from urllib.parse import urlsplit
 
@@ -74,6 +74,26 @@ def _search(words):
 
 def _site(url):
     return urlsplit(url).netloc.lower().removeprefix("www.")
+
+
+def look_up(question, words=""):
+    """A short answer from the web for something the AI can't know by itself, or None. Reads the best three pages."""
+    tasks.step("research", "Looking it up")
+    from actions import headlines
+    pool = ThreadPoolExecutor(4)
+    news = pool.submit(headlines, words or question, 6)
+    pages = _search(words or question)
+    reading = [pool.submit(read_page, p, 1800) for p in pages[:3]]
+    wait([news, *reading], timeout=3.5)                # a slow page isn't worth the silence
+    pool.shutdown(wait=False, cancel_futures=True)
+    read = [r.result() for r in reading if r.done() and not r.exception() and r.result()]
+    titles = [h["title"] for h in news.result()] if news.done() and not news.exception() else []
+    found = (["Newest headlines: " + "; ".join(titles)] if titles else []) + [f"{_site(p['url'])}: {p['title']}\n{p.get('text') or p['about']}" for p in read + [p for p in pages if p["url"] not in {r["url"] for r in read}]]
+    if not found:
+        return None
+    return ai.ask_ai(f"Today is {datetime.now():%A, %d %B %Y}. The user, in India, asked a voice assistant: \"{question}\". Answer only what was asked; give prices for India in rupees if the pages have them. Mind today's date: a planned date that has passed is not news. Answer from these web pages in 1 to 3 plain spoken "
+                     "sentences: no Markdown, no links. Say which site it is from, and how old it is if it may have changed. If they don't answer it, say what you did find. "
+                     + _RULE + "\n\n" + "\n\n".join(found)[:7000], 400)
 
 
 def find_sites(topic, searches, limit=10):

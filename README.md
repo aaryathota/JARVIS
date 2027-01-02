@@ -43,7 +43,8 @@ without that, set the environment variable `JARVIS_NO_PLAN=1` first.
   best one on your screen (only if that page is in front), and JARVIS explains it with next steps. It opens in Notepad, or as a
   picture in Paint if the topic is visual. Add "in Notepad" or "in Paint" to choose, or say "research what's on my screen".
   Reports stay in `reports/`.
-- "Stop" ends what he is saying or doing. "Go to sleep" and "wake up" work too. Say "quit" to close him.
+- "Stop" ends what he is saying or doing, also while he is talking. "Go to sleep" and "wake up" work too.
+- "Shut down" (or "quit") closes all of JARVIS at once, even while a Short is being made. Your PC stays on.
 - He roams: along the bottom of the screen, on top of your window, to the side to see what you're doing. Settings > Movement turns
   that down or off. When nothing happens he hums, juggles, sulks or dances, depending on how he feels: pet him, shake him, leave him
   alone, or say "play tag". "Come here" brings him to the mouse, "go home" sends him back. Double-click him for a dance.
@@ -96,7 +97,8 @@ website or project only when you clearly order it.
 ### How he listens
 
 The microphone stays open between commands, so a second command right after the first isn't lost. What you say goes to Groq's
-Whisper, or to Google if Groq's free limit is used up.
+Whisper, or to Google if Groq's free limit is used up. While he talks, Windows takes his own voice out of the microphone sound, and "stop" is
+recognised on your PC, so he goes quiet before you finish. If your microphone can't do that, press Ctrl+Alt+J: he goes quiet and to sleep.
 
 ## Keys and accounts
 
@@ -137,6 +139,10 @@ Change them or add your own under Tools.
 
 *Understood by AI:*
 - "What's the weather today?"
+- "Check my email", "Any important emails?", "Any mail from Netlify?": a short answer, and nothing gets marked as read. For questions, the senders and
+  subjects of your newest 40 emails go to the AI, never the text of an email
+- "Which email account are you using?", "What accounts are you connected to?"
+- "What's the gold price today?": things the AI can't know by itself are looked up on the web
 - "Send an email to John with subject hello"
 - "Create a todo: buy groceries"
 - "Upload Instagram Reels from [YouTube URL]"

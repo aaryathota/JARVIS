@@ -16,6 +16,7 @@ import numpy as np
 import speech_recognition as sr
 
 import jarvis_events
+import stop_word
 import utils
 
 # ---- MUTE: press this key (any window) to stop / resume listening.  Needs: pip install keyboard
@@ -82,6 +83,27 @@ class _Detector:
         self.recent.clear()
 
 
+class _ClearMicrophone:
+    """The microphone with Windows' own echo cancellation, as in calls: he can hear you while his voice comes out of the speakers"""
+
+    def __enter__(self):
+        import sounddevice as sd
+        sd._terminate(), sd._initialize()             # notice a headset that was plugged in
+        device = next(api["default_input_device"] for api in sd.query_hostapis() if "WASAPI" in api["name"])
+        options = sd.WasapiSettings(auto_convert=True)
+        options._streaminfo.streamCategory = 9        # "speech": echo cancellation on, and your music isn't turned down as in a call
+        self.sound = sd.RawInputStream(RATE, device=device, channels=1, dtype="int16", extra_settings=options)
+        self.sound.start()
+        self.stream = self
+        return self
+
+    def __exit__(self, *_):
+        self.sound.close()
+
+    def read(self, size):
+        return bytes(self.sound.read(size)[0])
+
+
 class _Ear:
     """Owns the microphone. Open only while somebody is waiting for a phrase, or was a moment ago."""
 
@@ -92,6 +114,8 @@ class _Ear:
         self.finish = threading.Event()               # push-to-talk key released: that's the whole phrase
         self.thread = None
         self.lock = threading.Lock()
+        self.clear = True                             # echo cancellation works: keep listening while he talks
+        self.spotter = None
 
     def want(self, seconds, forced=False):
         self.forced, self.until = forced, time.monotonic() + seconds
@@ -111,53 +135,79 @@ class _Ear:
                 time.sleep(.02)
                 continue
             try:
-                with sr.Microphone(sample_rate=RATE, chunk_size=BLOCK) as source:
+                with _ClearMicrophone() if self.clear else sr.Microphone(sample_rate=RATE, chunk_size=BLOCK) as source:
                     jarvis_events.emit("mic", open=True)
                     self._hear(source.stream, detector)
             except Exception as e:
                 print(f"[MIC] {type(e).__name__}: {str(e)[:80]}")       # unplugged or busy: try again, without spinning
+                self.clear = not self.clear           # the other way to open it
                 time.sleep(1)
             finally:
                 self.hearing = False
                 jarvis_events.emit("mic", open=False)
 
-    def _put(self, sound):
-        self.phrases.put((time.monotonic(), sound))
+    def _put(self, sound, over=False):
+        self.phrases.put((time.monotonic(), sound, over))
 
     def _hear(self, stream, detector):
         detector.reset()
         before, phrase, chances = deque(maxlen=BEFORE), [], deque(maxlen=4)
         quiet = spoken = count = 0
+        over = False                                  # did you say this while he was talking?
         while self.wanted():
             data = stream.read(BLOCK)
             block = np.frombuffer(data, np.int16)
             count += 1
-            if utils.SPEAKING:                        # his own voice from the speakers
+            if utils.SPEAKING and not self.clear:     # his own voice from the speakers
                 before.clear(), chances.clear(), detector.reset()
                 phrase, quiet, spoken, self.hearing = [], 0, 0, False
                 continue
             loudness = float(np.sqrt(np.mean(block.astype(np.float32) ** 2))) if len(block) else 0.0
             chance = detector(block, loudness)
             chances.append(chance)
-            if count % 2 == 0:
+            if count % 2 == 0 and not utils.SPEAKING:
                 jarvis_events.emit("level", value=loudness, speech=self.hearing)
             if not phrase:
                 before.append(data)
                 if sum(c > .5 for c in chances) >= 3:
-                    phrase, quiet, spoken, self.hearing = list(before), 0, 3, True
+                    phrase, quiet, spoken, self.hearing, over = list(before), 0, 3, True, utils.SPEAKING
                 elif self.finish.is_set():            # key released and nothing was said
                     self.finish.clear()
                     self._put(b"".join(before) if self.forced and max(chances) > .3 else b"")
                 continue
             phrase.append(data)
+            over = over or utils.SPEAKING
+            if utils.SPEAKING and count % 6 == 0 and not re.search(r"\b(?:stop|shut|quiet)\b", utils.saying, re.I):     # his own words: let Whisper decide
+                self.spotter = self.spotter or stop_word.Spotter(hush)
+                self.spotter.check(b"".join(phrase[-70:]))
             spoken += chance > .5
             quiet = 0 if chance > .35 else quiet + 1
             full = len(phrase) * BLOCK / RATE > LONGEST[self.forced]
             if quiet >= (SILENCE if spoken > 20 else SHORT_SILENCE) or full or self.finish.is_set():
                 self.finish.clear()
-                self._put(b"".join(phrase[:len(phrase) - max(0, quiet - 9)]))
+                self._put(b"".join(phrase[:len(phrase) - max(0, quiet - 9)]), over)
                 before.clear(), chances.clear()
                 phrase, self.hearing = [], False
+
+
+def hush():
+    """You said stop while he was talking"""
+    if utils.SPEAKING:
+        print("[MIC] Stop")
+        jarvis_events.emit("hush")                    # the robot also ends the task that was talking
+        utils.stop_speaking()
+
+
+_STOP = re.compile(r"(?:(?:hey|ok|okay|no|please|just|jarvis|can you) )*(?:stop|be quiet|quiet|shut up|enough|that's enough)(?: (?:stop|it|talking|now|please|jarvis|speaking|reading|there))*", re.I)
+_ORDER = re.compile(r"(?:(?:hey|ok|okay|no|please) )*(?:jarvis|stop|cancel|shut ?down|quit|exit)\b", re.I)
+
+
+def over_him(text):
+    """What to do with words you said while he was talking: "stop" quiets him, orders count, the rest may be his own echo"""
+    if _STOP.fullmatch(text):
+        hush()
+        return ""
+    return text if _ORDER.match(text) else ""
 
 
 _ear = _Ear()
@@ -179,7 +229,7 @@ utils.before_speaking = _let_them_finish
 
 
 # ------------------------------------------------------------------------------------------ sound to text
-_HINT = "Jarvis, Sage, Scout, Clipper, Penny, Dash, Vera, Claude, Groq, Spotify, lofi, YouTube, Shorts, Instagram, JasonTheWeen, Gmail, Chrome, VS Code, agents, Mumbai."     # spellings
+_HINT = "Jarvis, Sage, Scout, Clipper, Penny, Dash, Vera, Claude, Groq, Spotify, lofi, YouTube, Shorts, Instagram, JasonTheWeen, Gmail, Chrome, VS Code, agents, Mumbai, emails, inbox, stop, shut down."     # spellings
 _IMAGINED = re.compile(r"(?:thanks|thank you) for watching.*|(?:please )?(?:like and )?subscribe.*|s+h+\W*|you\W*|\W*", re.I | re.S)
 
 
@@ -263,7 +313,7 @@ def listen(push_to_talk=False):
                 return ""
             _ear.want(3, push_to_talk)
             try:
-                said_at, sound = _ear.phrases.get(timeout=.03)
+                said_at, sound, over = _ear.phrases.get(timeout=.03)
                 if time.monotonic() - said_at > 12:          # left over from before he slept
                     continue
             except queue.Empty:
@@ -274,6 +324,8 @@ def listen(push_to_talk=False):
             _ear.reading = True
             try:
                 text = transcribe(sound) if sound else ""
+                if over and not push_to_talk:
+                    text = over_him(text)
             finally:
                 _ear.reading = False
             if MUTED and not push_to_talk:           # muted while listening: ignore what it heard

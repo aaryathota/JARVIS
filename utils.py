@@ -14,7 +14,8 @@ engine_lock = threading.Lock()
 SPEAKING = False                                   # True while sound is coming out
 speaker = None                                     # the task that is talking, if a task is
 VOICE = {"on": True, "id": "", "rate": 220, "volume": 1.0}     # the robot's settings change these
-_stop = threading.Event()
+_hushed = 0                                        # counts the times you said stop
+saying = ""                                        # what he is reading out
 
 
 def may_speak():
@@ -27,8 +28,9 @@ def before_speaking():
 
 
 def stop_speaking():
-    """Cut off the sentence being spoken"""
-    _stop.set()
+    """Cut off the sentence being spoken, and the ones waiting behind it"""
+    global _hushed
+    _hushed += 1
 
 
 def _for_the_ear(text):
@@ -48,6 +50,7 @@ def speak(text):
     task = tasks.current()
     if task and task.cancel.is_set():
         return                                     # you stopped this one: no late answer
+    mine = _hushed
     jarvis_events.emit("say", text=text)           # the robot shows all of it
 
     # Truncate very long responses
@@ -63,13 +66,12 @@ def speak(text):
     
     def speak_sync():
         """Run speech synchronously in a worker thread"""
-        global SPEAKING, speaker
+        global SPEAKING, speaker, saying
         try:
             with engine_lock:  # Ensure only one speech at a time
                 before_speaking()
-                if task and task.cancel.is_set():
+                if _hushed != mine or task and task.cancel.is_set():
                     return
-                _stop.clear()
                 try:
                     # Create fresh engine for each speech (more reliable)
                     eng = pyttsx3.engine.Engine()      # not init(): that hands back the last sentence's finished engine, which stays silent
@@ -85,7 +87,7 @@ def speak(text):
                         pass
 
                     def on_word(name=None, location=0, length=0):
-                        if _stop.is_set():
+                        if _hushed != mine:
                             eng.stop()
                         jarvis_events.emit("word")
                     eng.connect('started-word', on_word)
@@ -93,7 +95,7 @@ def speak(text):
                     print("[SPEAK] Playing audio NOW...")
                     sys.stdout.flush()
                     
-                    SPEAKING, speaker = True, task
+                    SPEAKING, speaker, saying = True, task, text
                     jarvis_events.emit("speaking", on=True)
                     eng.say(_for_the_ear(text))
                     eng.runAndWait()  # BLOCKS until done

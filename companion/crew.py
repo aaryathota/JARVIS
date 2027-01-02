@@ -177,7 +177,7 @@ class Crew(QObject):
         self.files, self.agents, self.tasks, self.steps, self.percent = {}, {}, [], "", 0
         self.hidden = False
         self.card = Card()
-        self.timer = QTimer(self, interval=40, timeout=self._tick)
+        self.timer = QTimer(self, interval=16, timerType=Qt.PreciseTimer, timeout=self._tick)      # 60 steps a second
         self.last = time.monotonic()
 
     @property
@@ -308,7 +308,7 @@ class Crew(QObject):
             if jump >= 1:
                 agent.hop, jump = None, 1
             lift = 9 * math.sin(jump * math.pi) + 1.4 * (1 + math.sin(now * 2 + number)) + min(10, far / 14)
-        if pose != agent.pose or abs(lift - agent.lift) > .4:
+        if pose != agent.pose or abs(lift - agent.lift) > .15:
             agent.pose, agent.lift = pose, lift
             agent.update()
         if agent.pos() != agent.at.toPoint():

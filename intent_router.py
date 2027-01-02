@@ -42,7 +42,7 @@ INTENTS = {
     "weather": "Weather or temperature for a place. target = the place ('' for current location).",
     "news": "Read / show the news. target = topic ('general' if none).",
     "send_email": "Write or send an email.",
-    "check_email": "Check / read the inbox.",
+    "check_email": "Check the inbox, or any question about the emails they got.",
     "reminder": "Set a reminder or alarm.",
     "calendar": "Calendar events, meetings, scheduling.",
     "alerts": "Create or manage alerts / notifications.",
@@ -164,6 +164,7 @@ JSON fields:
   "confidence": number 0-1
   "open_browser": true or false
   "hard": true or false
+  "search": words for a web search, or ""
   "video_format": "short", "video" or ""   (only for youtube_shorts / clip_live / daily_clips)
 
 RULES for "open_browser" (be strict - opening a tab is disruptive):
@@ -177,6 +178,9 @@ RULES for "open_browser" (be strict - opening a tab is disruptive):
 "hard": true when a good answer needs careful thinking: coding, maths with several steps, comparing options, plans, analysis,
   explaining something complicated. false for quick facts, definitions, small talk, opinions and everything that just runs a feature.
 
+"search": only for "chat" (one fact to look up is "chat", not "research"). Fill it in when the right answer depends on today's world or on details you may not know for sure: prices, scores, results, who holds a post now,
+  release dates, opening hours, new products, a specific person, company, film, game or place. Add "India" where the place matters. "" for general knowledge, maths, advice, small talk and questions about JARVIS or the user.
+
 "video_format" rules: "short" if the user says shorts / vertical; "video" if they say a proper / full /
 long / normal / horizontal video (NOT just "from this video"); "" if they don't say (they will be asked).
 
@@ -186,6 +190,9 @@ Other rules:
   - "thank you", "thanks", "good morning" etc. are "chat" with open_browser false.
   - website_builder, project_starter and developer are ONLY for a clear order to build, make or start one now. Talking about a website,
     asking about one, or opening one that exists is NOT that order: use "chat" or "open_website".
+  - The command comes from speech recognition, so a word can be a wrong one that sounds alike. If it makes no sense, take what they most likely said:
+    "important meals I need to tend to" = emails -> "check_email".
+  - Any question about the user's mail (important, from whom, about what) is "check_email".
   - "it", "that" and short follow-ups continue what was JUST SAID. A bare topic after a question or advice is "chat".
   - The microphone is always on. Use "ignore" only for talk clearly meant for someone else. Any question,
     request, or half-finished request that JARVIS could answer is NOT "ignore", in English or Hindi.
@@ -356,6 +363,7 @@ def route(command):
                              if intent in {"youtube_shorts", "clip_live", "daily_clips"} else "") or "",
             "quick_reply": "",
             "hard": data.get("hard") is True,
+            "search": str(data.get("search") or "").strip()[:120] if intent in ("chat", "research") else "",
             "source": "ai",
         }
         with _cache_lock:

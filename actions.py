@@ -1,6 +1,4 @@
 import smtplib
-import imaplib
-import email
 import requests
 import spotipy
 from spotipy.oauth2 import SpotifyOAuth
@@ -99,34 +97,6 @@ def send_email_direct(to_email, subject, body):
         print(f"[EMAIL ERROR] {str(e)[:100]}")
         return False
 
-
-# -----------------------
-# EMAIL CHECK
-# -----------------------
-def check_emails():
-    """Return unread subjects once, only when explicitly requested."""
-    mail = None
-    try:
-        mail = imaplib.IMAP4_SSL("imap.gmail.com")
-        mail.login(EMAIL_SENDER, EMAIL_PASSWORD)
-        mail.select("inbox")
-
-        _, messages = mail.search(None, "UNSEEN")
-        ids = messages[0].split()
-        subjects = []
-        for message_id in ids:
-            _, msg_data = mail.fetch(message_id, "(RFC822)")
-            for part in msg_data:
-                if isinstance(part, tuple):
-                    message = email.message_from_bytes(part[1])
-                    subjects.append(message.get("subject") or "(no subject)")
-        return subjects
-    finally:
-        if mail is not None:
-            try:
-                mail.logout()
-            except Exception:
-                pass
 
 # -----------------------
 # YOUTUBE CLIPS
