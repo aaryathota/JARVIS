@@ -9,6 +9,7 @@ from datetime import datetime
 from urllib.parse import quote_plus
 
 import desktop_control as pc
+import hands
 import jarvis_events
 import navigation as nav
 import recent
@@ -121,7 +122,7 @@ def _navigate(c, say):
         return True
     elif m := re.fullmatch(r"(?:find |show |open |search )?(?:me )?(?:for )?(?:a |an |the |some )?(.+?) (?:near me|nearby|around me|near here)", c) \
             or re.fullmatch(r"(?:where(?:s| is) |find |show me )?(?:the )?(?:nearest|closest) (.+)", c):
-        what = re.sub(r"^(?:nearest|closest) ", "", m.group(1))
+        what = re.sub(r"^(?:.*\bme )?(?:(?:the|a|some) )?(?:nearest |closest )?", "", m.group(1))       # "possess me the ...": only what comes after "me"
         webbrowser.open(nav.nearby_url(what))
         say(f"Here are {what} options near you.")
         return True
@@ -230,7 +231,7 @@ def handle(command, say):
         if _time_and_pc(c, say) or _navigate(c, say):
             return True
         plain = c.replace("'", "")
-        if recent.pick(plain, say) or recent.open_made(plain, say) or recent.what_happened(plain, say) or _play(c, say) or _search(c, say):
+        if recent.pick(plain, say) or recent.open_made(plain, say) or recent.what_happened(plain, say) or _play(c, say) or _search(c, say) or hands.handle(c, say):
             return True
 
         if re.fullmatch(r"close (?:this|the|current|this window|the window|current window|window)", c):

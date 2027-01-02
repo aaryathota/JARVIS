@@ -7,12 +7,15 @@ def fresh(monkeypatch, tmp_path):
     import checker
     import conversation_memory
     import desktop_control as pc
+    import hands
     import recent
     monkeypatch.setattr(conversation_memory, "CONV_FILE", str(tmp_path / "talk.json"))
     empty = conversation_memory.ConversationMemory()
     monkeypatch.setattr(conversation_memory, "get_memory", lambda: empty)
     monkeypatch.setattr(pc, "browser_tab", lambda site: None)
     monkeypatch.setattr(pc, "site_in_front", lambda sites: "")
+    monkeypatch.setattr(hands, "BOXES", {})            # searches open directly: no real typing
+    monkeypatch.setattr(hands, "find_window", lambda name: None)
     monkeypatch.setattr(checker, "_problems", lambda *a, **k: None)
-    for name, value in {"_site": ("", 0.0), "results": [], "last_open": None, "last_command": ("", "")}.items():
+    for name, value in {"_site": ("", 0.0), "searched": ("", 0.0), "results": [], "last_open": None, "last_command": ("", "")}.items():
         monkeypatch.setattr(recent, name, value)

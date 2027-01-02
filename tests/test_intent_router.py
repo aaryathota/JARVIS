@@ -41,8 +41,9 @@ def test_ignore_needs_to_be_sure_and_never_applies_when_jarvis_is_named():
     assert ir.route("how do i")["intent"] == "chat"
 
 
-def test_ai_unavailable_returns_none_so_keywords_take_over():
+def test_ai_unavailable_returns_none_so_keywords_take_over(monkeypatch):
     ir._cache.clear()
+    monkeypatch.setattr(ir, "_second_opinion", lambda prompt: None)
     ir._call_groq = lambda p: None
     assert ir.route("play some music") is None
 

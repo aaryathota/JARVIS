@@ -7,7 +7,7 @@ LINES = {
     "wake": ["Hey! I'm back. What are we doing today?", "Good nap. What's first?", "I'm up! What do you need?"],
     "morning": ["Good morning! What's the plan?"],
     "evening": ["Good evening. What are we working on?"],
-    "sleep": ["Okay, resting. Call me if you need me.", "Mic's off. Nap time."],
+    "sleep": ["Mic's off. Click me or press Ctrl+Alt+J to wake me.", "Nap time. Click me when you need me."],
     "click": ["Hmm? Need something?", "I'm here. What's up?", "Yes?"],
     "pet": ["Hehe, that tickles.", "Okay, okay. I'm awake.", "You again? I like it."],
     "drop": ["Nice spot.", "I can see everything from here.", "Cosy."],

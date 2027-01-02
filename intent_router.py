@@ -31,6 +31,11 @@ from video_format import normalize as normalize_format
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
+ROBOT = ("sleep", "quiet", "unquiet", "tag", "come", "roam", "home", "trick", "feeling", "status", "agents", "agents_home", "centre", "settings", "memory")
+# the intents whose command may be put in clearer words
+_CLEARER = {"open_website", "play_music", "directions", "weather", "news", "restaurant", "hands", "chat"}
+SURE = 0.7               # below this a second AI is asked
+
 # intent -> one-line description the model sees. Names match the handlers in main.py.
 INTENTS = {
     "chat": "Greetings, thanks, small talk, opinions, simple questions or facts "
@@ -77,6 +82,10 @@ INTENTS = {
     "instagram_reels": "Make or upload Instagram Reels.",
     "stop_system": "User clearly wants to shut JARVIS down (exit, quit, goodbye, shut down). "
                    "NOT for 'close the door' or 'stop the music'.",
+    "hands": "Work in the programs on the user's screen: arrange, minimise or resize windows, click or fill in something in the app or page in front, "
+             "write a note or take notes in Notepad, draw something in Paint, or do several such steps in a row.",
+    "robot": "About JARVIS himself, the little robot on the screen. target = exactly one of: " + ", ".join(ROBOT) + ". tag = any chasing or hiding game with him; "
+             "sleep = he should rest or stop listening for now; quiet = he should talk less.",
     "ignore": "Overheard talk that is NOT addressed to JARVIS: people talking to each other, a TV or video "
               "playing, a phone call, random fragments of a story. JARVIS stays silent.",
 }
@@ -90,7 +99,7 @@ PASS_COMMAND = {
 }
 # Intents whose handler needs `target` to be the extracted topic / place
 USE_TARGET = {"news", "weather", "suggestions", "make_suggestions", "directions", "restaurant",
-              "project_starter"}
+              "project_starter", "robot"}
 # Only these may ever ask for a browser tab
 BROWSER_INTENTS = {"research", "open_website", "suggestions", "make_suggestions"}  # "chat" = spoken answer is enough
 
@@ -165,6 +174,8 @@ JSON fields:
   "open_browser": true or false
   "hard": true or false
   "search": words for a web search, or ""
+  "meant": the whole command in clear words, only if a word was clearly misheard or it points at something in JUST SAID; else ""
+      ("possess me the best cafe" -> "suggest me the best cafe"; after a search for Acme Motors, "open the website" -> "open the Acme Motors website")
   "video_format": "short", "video" or ""   (only for youtube_shorts / clip_live / daily_clips)
 
 RULES for "open_browser" (be strict - opening a tab is disruptive):
@@ -313,6 +324,30 @@ def _certain(command):
     return next((intent for intent, pattern in _CERTAIN if pattern.match(c)), None)
 
 
+def _unsure(data):
+    try:
+        return data.get("intent") != "ignore" and (data.get("intent") not in INTENTS or float(data.get("confidence", 0)) < SURE)
+    except (TypeError, ValueError):
+        return True
+
+
+_rest_until = 0
+
+
+def _second_opinion(prompt):
+    """Claude, when Groq doesn't answer or isn't sure. Not for a while after it was too slow: you are waiting."""
+    global _rest_until
+    import ai
+    if time.time() < _rest_until or not ai.uses_claude(hard=True):
+        return None
+    began = time.time()
+    data = _parse(ai._ask_claude(prompt, wait=20))
+    if not data and time.time() - began > 15:
+        _rest_until = time.time() + 300
+    print(f"[ROUTER] Claude: {data.get('intent') if data else 'no answer'}")
+    return data
+
+
 def route(command):
     """Return a routing dict, or None if the AI router is unavailable."""
     try:
@@ -336,7 +371,10 @@ def route(command):
         if hit and time.time() - hit[0] < 120:
             return dict(hit[1], source="cache")
 
-        data = _call_groq(_build_prompt(command, context))
+        prompt = _build_prompt(command, context)
+        data = _call_groq(prompt)
+        if not data or _unsure(data):
+            data = _second_opinion(prompt) or data
         if not data:
             return None
 
@@ -351,6 +389,8 @@ def route(command):
             intent = "chat"
         if intent == "stop_system" and confidence < STOP_CONFIDENCE:
             intent = "chat"
+        if intent == "robot" and (data.get("target") not in ROBOT or confidence < SURE):
+            intent = "chat"
         if intent == "ignore" and (confidence < IGNORE_CONFIDENCE or "jarvis" in norm.split()):
             intent = "chat"
 
@@ -362,6 +402,7 @@ def route(command):
             "video_format": (normalize_format(data.get("video_format"))
                              if intent in {"youtube_shorts", "clip_live", "daily_clips"} else "") or "",
             "quick_reply": "",
+            "meant": str(data.get("meant") or "").strip()[:200] if intent in _CLEARER else "",
             "hard": data.get("hard") is True,
             "search": str(data.get("search") or "").strip()[:120] if intent in ("chat", "research") else "",
             "source": "ai",

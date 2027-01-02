@@ -43,6 +43,12 @@ without that, set the environment variable `JARVIS_NO_PLAN=1` first.
   best one on your screen (only if that page is in front), and JARVIS explains it with next steps. It opens in Notepad, or as a
   picture in Paint if the topic is visual. Add "in Notepad" or "in Paint" to choose, or say "research what's on my screen".
   Reports stay in `reports/`.
+- He works on your screen while you watch: "search lofi on YouTube" is typed into the real search box, and "minimize Chrome", "put Notepad on the left", "Chrome and Spotify side by side",
+  "draw a cat", "take notes about photosynthesis in Notepad" or "click the Home button" do what they say. Notes are saved in Documents\JARVIS Notes, drawings in Pictures\JARVIS Drawings.
+  Say stop or move the mouse and he lets go. Anything that sends, pays, deletes or signs in waits for your typed yes, and he never types in password boxes or terminals.
+  For bigger requests the names of your open windows and of the buttons in the front one go to the AI; not those of banking, wallet, password or private windows.
+- "Go to sleep" closes the microphone. Click him or press Ctrl+Alt+J to wake him.
+- If Groq doesn't answer or isn't sure what you meant, Claude is asked.
 - Talk over him whenever you like: he pauses after about half a second, drops the rest and listens. Start short ones with a command, a question word or "Jarvis": other short phrases count as his own echo from the speakers. "Yeah" or "mm-hmm" doesn't interrupt him, and work he
   has started goes on.
 - "Stop" ends what he is saying or doing, also while he is talking. "Go to sleep" and "wake up" work too.

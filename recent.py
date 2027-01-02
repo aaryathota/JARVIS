@@ -15,7 +15,9 @@ from urllib.parse import quote_plus
 
 import conversation_memory
 import desktop_control as pc
+import hands
 import jarvis_events
+import tasks
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MADE, REPORTS = os.path.join(HERE, "generated_projects"), os.path.join(HERE, "reports")
@@ -29,6 +31,7 @@ SEARCH = {
 FRESH = 5 * 60                      # seconds a site he opened stays the one you mean
 
 _site = ("", 0.0)                   # the site he opened last, and when
+searched = ("", 0.0)                # what he searched for last, and when
 results = []                        # [(name, address or path)] he showed last
 last_open = None                    # (name, address or path) he opened last
 last_command = ("", "")             # your previous command and what it was for
@@ -89,7 +92,26 @@ def go(url, name=""):
 
 
 def search(query, name):
-    go(SEARCH[name] + quote_plus(query), name)
+    """On Google and YouTube he fills in the search box while you watch; elsewhere, or if that fails, the results open directly"""
+    global searched
+    searched = (query, time.monotonic())
+    address = SEARCH[name] + quote_plus(query)
+    if name not in hands.BOXES:
+        return go(address, name)
+    opened(name, address)
+
+    def fill():
+        try:
+            if hands.type_search(query, name):
+                return
+        except hands.LetGo:
+            return
+        except Exception as e:
+            print(f"[SEARCH] {type(e).__name__}: {e}")
+        print("[SEARCH] Couldn't use the search box, opening the results")
+        go(address, name)
+
+    tasks.thread(fill)                                # he can talk meanwhile
 
 
 _NUMBER = {"first": 0, "1st": 0, "one": 0, "1": 0, "top": 0, "second": 1, "2nd": 1, "two": 1, "2": 1, "third": 2, "3rd": 2, "three": 2, "3": 2}

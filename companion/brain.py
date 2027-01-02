@@ -30,7 +30,7 @@ _OWN = [                                                     # commands about th
     (rf"(?:stop|cancel|dismiss|recall|hide|close|put away|send(?: away| home| back)?|tell|get rid of) {_CREW}(?: to)?(?: (?:go|come))?(?: home| back| away)?(?: now)?"
      rf"|{_CREW}[, ]+(?:stop|(?:go|come)(?: back)? home|go away|go back|you can go)(?: now)?|(?:send|tell) them(?: to)?(?: go)? (?:home|back|away)", "agents_home"),
     (rf"(?:stop|cancel) (?:the )?(?:{_NAMES})(?: agent)?", "stop_agent"),
-    (r"(?:go to sleep|take a nap|go to bed|sleep now|rest now)", "sleep"),
+    (r"(?:(?:you (?:can|should|may)|(?:it'?s )?time to|i want you to) )?(?:(?:go|get)(?: back)?(?: to)? (?:sleep|bed)|(?:take|have) a (?:nap|rest|break)|sleep|nap|rest|get some (?:sleep|rest))(?: for (?:now|a (?:bit|while)))?", "sleep"),
     (r"wake up", "wake"),
     (r"(?:do not disturb|be silent|quiet mode)(?: on)?|don'?t disturb me", "quiet"),
     (r"(?:do not disturb|quiet mode) off|you can talk(?: again)?", "unquiet"),
@@ -59,7 +59,7 @@ def fix_name(text):
 def own_command(text):
     """The name of the command about the robot himself, or None"""
     text = fix_name(text).lower().strip(" .!?")
-    return next((name for pattern, name in _OWN if re.fullmatch(_POLITE + f"(?:{pattern})(?: please)?", text)), None)
+    return next((name for pattern, name in _OWN if re.fullmatch(_POLITE + f"(?:{pattern})(?: (?:please|now|jarvis|buddy|bro))*", text)), None)
 
 
 class Brain:

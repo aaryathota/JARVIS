@@ -25,6 +25,7 @@ except Exception as _router_error:
 from actions import *
 import checker
 import deep_research
+import hands
 import inbox
 import long_memory
 import recent
@@ -693,6 +694,19 @@ def execute(command):
 
     if intent in ("daily_clips", "youtube_shorts", "clip_live", "instagram_reels") and job_status.is_running():
         speak("I'm still making a video. I do those one at a time, so ask me again when it's finished.")
+        return
+
+    # -----------------------
+    # THE ROBOT HIMSELF, AND HIS WORK ON YOUR SCREEN
+    # -----------------------
+    if meant := _route.now.get("meant"):               # a misheard word, or "the website" from before
+        print(f"[INTENT] Meant: {meant}")
+        original_command, command = meant, meant.lower()
+    if intent == "robot":
+        jarvis_events.emit("own", name=target, text=command)
+        return
+    if intent == "hands":
+        hands.work(original_command, speak_and_ui)
         return
 
     # -----------------------

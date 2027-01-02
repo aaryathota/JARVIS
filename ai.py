@@ -99,7 +99,7 @@ def uses_claude(hard=False):
     return (chosen == "claude" or chosen == "auto" and hard) and time.time() >= _resting and bool(_claude_program())
 
 
-def _ask_claude(content, big=False):
+def _ask_claude(content, big=False, wait=0):
     """Claude's answer as text, or None. `content` is text or a list of Claude content blocks.
     Runs Claude Code signed in as you, so it counts towards your Claude plan. It gets no tools, settings or files: it can only answer."""
     global problem, _resting
@@ -113,7 +113,7 @@ def _ask_claude(content, big=False):
              "--system-prompt", "You are the thinking part of JARVIS, a voice assistant. Answer from the message itself: you have no tools.",
              "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
             input=json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n", capture_output=True, text=True,
-            encoding="utf-8", errors="replace", env=env, cwd=tempfile.gettempdir(), timeout=240 if big else 90,
+            encoding="utf-8", errors="replace", env=env, cwd=tempfile.gettempdir(), timeout=wait or (240 if big else 90),
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         for line in answer.stdout.splitlines():
             data = json.loads(line) if line.startswith("{") else {}

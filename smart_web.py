@@ -17,24 +17,46 @@ import time
 
 
 
-def _where(command):
+def _where(command, hard=False):
     """(site he can search or '', address or '', what to search for) the AI reads from the command and the conversation"""
+    query, when = recent.searched
+    if query and time.monotonic() - when < recent.FRESH and re.search(r"\b(?:open|visit|go to|show)\b.*\b(?:the|their|its|that|this) (?:official )?(?:web ?site|site|web ?page)$", command.lower().strip(" .?!")):
+        if address := _find(query):
+            return "", address, ""
     answer = ask_ai(f"""The user told a voice assistant: "{command}"
 
 {conversation_memory.just_said()}
 Which ONE web page do they want? "it", "that" and "there" mean what the conversation was about.
-A correction ("not A, B", "no, B", "I said B") means B and not A, even if A was just opened. Reply with only JSON:
+A correction ("not A, B", "no, B", "I said B") means B and not A, even if A was just opened.
+"Open the website" after something was searched means the website of that thing: put the thing in "name" and leave "site" and "search" empty. Reply with only JSON:
 {{"site": one of {", ".join(recent.SEARCH)} if they want to look something up, else "",
  "address": the address of the one website they named, else "",
- "search": what to look up there, as few words as needed, else ""}}""", 200) or ""
+ "name": the name of the website or company they want to open, else "",
+ "search": what to look up there, as few words as needed, else ""}}""", 300, hard=hard) or ""
     try:
         said = json.loads(re.search(r"\{.*\}", answer, re.S)[0])
     except (TypeError, ValueError):
         said = {}
-    site, address, search = (str(said.get(k) or "").strip() for k in ("site", "address", "search"))
+    site, address, search, name = (str(said.get(k) or "").strip() for k in ("site", "address", "search", "name"))
     if not re.fullmatch(r"(?:https?://)?(?:[\w-]+\.)+[a-z]{2,}(?:/\S*)?", address, re.I):
         address = ""
+    host = re.sub(r"^(?:https?://)?(?:www\.)?|/.*$", "", address.lower())
+    known = host and (host in re.sub(r"\bdot\b", ".", command.lower()).replace(" ", "") or any(host in place for place in pc.SITES.values()))
+    if name and not known and not (site and search):
+        address = _find(name) or address              # the AI makes up addresses that look right
+        search = "" if address else search or name
+    if not (site or address or search) and not hard:
+        return _where(command, hard=True)             # the other AI may understand it
     return site.lower() if site.lower() in recent.SEARCH else "", address, search
+
+
+def _find(name):
+    """The address of a company's own website: the first result that carries its name, or ''"""
+    import deep_research
+    wanted = re.sub(r"\W", "", name.lower())
+    hosts = [deep_research._site(page["url"]) for page in deep_research._search(name + " official website")]
+    plain = {host: re.sub(r"\W", "", host) for host in hosts}
+    return next(("https://" + h for fits in (str.startswith, str.__contains__) for h in hosts if fits(plain[h], wanted)), "")
 
 
 def get_smart_suggestions(topic):

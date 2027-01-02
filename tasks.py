@@ -29,7 +29,7 @@ _INTENTS = {
     "sage": "research news weather restaurant events_summary suggestions decision aiml clipboard",
     "clipper": "daily_clips youtube_shorts clip_live instagram_reels channel_management media progress",
     "penny": "send_email check_email reminder calendar alerts todo expense memory_save memory_recall communication focus briefing",
-    "dash": "quick open_website system system_stats directions maps workflow dashboard website_builder project_starter developer typing",
+    "dash": "quick hands open_website system system_stats directions maps workflow dashboard website_builder project_starter developer typing",
     "vera": "check",
 }
 _AGENT_OF = {intent: agent for agent, intents in _INTENTS.items() for intent in intents.split()}
