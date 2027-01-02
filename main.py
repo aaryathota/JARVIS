@@ -146,7 +146,7 @@ def clean_music_query(command):
 
 def ask_daily_clip_count(default=10):
     """Ask for a daily batch size by voice, with a terminal fallback."""
-    speak(f"How many clips should I create today? Say a number from 1 to 10.")
+    speak("Say a number from 1 to 10: how many clips should I create today?")      # the question last: an early answer then counts
     response = (listen() or input("Number of daily clips (1-10, default 10): ")).strip()
     match = re.search(r"\d+", response)
     if not match:

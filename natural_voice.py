@@ -42,7 +42,7 @@ def load():
             import onnxruntime
             from kokoro_onnx import Kokoro
             options = onnxruntime.SessionOptions()
-            options.intra_op_num_threads = 6                                       # leaves room for the robot's drawing
+            options.intra_op_num_threads = 6                                       # the fastest here, and the robot still draws at 60 fps
             options.add_session_config_entry("session.intra_op.allow_spinning", "0")
             _model = Kokoro.from_session(onnxruntime.InferenceSession(MODEL, options, providers=["CPUExecutionProvider"]), STYLES)
         return _model
@@ -100,22 +100,22 @@ def say(text, voice, rate, volume, stopped, hold, on_word):
     speed = _speed(rate)
     ready, over = queue.Queue(2), threading.Event()
 
+    def put(sound):
+        while not over.is_set():                     # once he was stopped, nobody takes it
+            try:
+                return ready.put(sound, timeout=.1)
+            except queue.Full:
+                pass
+
     def make():
         try:
             for piece in pieces(text):
-                sound = _sound(piece, voice, speed), len(piece.split())
-                while not over.is_set():
-                    try:
-                        ready.put(sound, timeout=.1)
-                        break
-                    except queue.Full:
-                        pass
                 if over.is_set():
                     return
-            ready.put(None)
+                put((_sound(piece, voice, speed), len(piece.split())))
         except Exception as e:
             print(f"[VOICE] {type(e).__name__}: {str(e)[:120]}")
-            ready.put(None)
+        put(None)
 
     threading.Thread(target=make, name="voice maker", daemon=True).start()
     started = False

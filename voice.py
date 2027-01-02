@@ -220,11 +220,13 @@ def over_him(text):
         hush()
         return ""
     words, his = re.findall(r"[\w']+", text.lower()), re.findall(r"[\w']+", utils.saying.lower())
-    same = sum(m.size for m in SequenceMatcher(None, words, his, False).get_matching_blocks())
+    # An echo is a run of his own words; single ones match by chance. A short one must match fully: "play some music for me" may answer his offer.
+    runs = SequenceMatcher(None, words, his, False).get_matching_blocks()
+    same = sum(m.size for m in runs if m.size >= min(3, len(words)))
     asked = utils.saying.rstrip().endswith("?")
     if words and not asked and _NODDING.fullmatch(" ".join(words)):
         return ""
-    if not words or same >= .6 * len(words) and (len(words) > 2 or not asked and not _ORDER.match(text)):
+    if not words or same >= (.6 if len(words) > 5 else 1) * len(words) and (len(words) > 2 or not asked and not _ORDER.match(text)):
         _ear.false_alarms += 1
         return ""
     _ear.false_alarms = 0
@@ -257,7 +259,7 @@ def _let_them_finish():
 
 
 utils.before_speaking = _let_them_finish
-utils.hold = lambda: _ear.held and (hearing() or not _ear.phrases.empty())
+utils.hold = lambda: _ear.held and _ear.wanted() and (hearing() or not _ear.phrases.empty())
 
 
 # ------------------------------------------------------------------------------------------ sound to text

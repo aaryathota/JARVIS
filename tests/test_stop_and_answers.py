@@ -45,11 +45,31 @@ def test_he_hears_you_while_he_talks_and_checks_for_stop_before_you_finish(mic, 
 @pytest.mark.parametrize("text,kept,stops", [
     ("Stop", "", 1), ("Jarvis stop", "", 1), ("okay stop it", "", 1), ("please stop talking", "", 1), ("that's enough", "", 1),
     ("shut down", "shut down", 1), ("Jarvis what's the time", "Jarvis what's the time", 1), ("stop the agents", "stop the agents", 1),
-    ("storage is full from iCloud", "", 0), ("stop at a charging point", "stop at a charging point", 1),
+    ("your storage is full", "", 0), ("storage is full from iCloud", "storage is full from iCloud", 1), ("stop at a charging point", "stop at a charging point", 1),
     ("play some music", "play some music", 1), ("what about tomorrow", "what about tomorrow", 1), ("why", "why", 1),
     ("yeah", "", 0), ("oh okay nice", "", 0), ("full", "", 0), ("", "", 0)])
 def test_words_said_over_him(talking, text, kept, stops):
     assert voice.over_him(text) == kept and len(talking) == stops
+
+
+_LONG = ("The weather in Mumbai is warm today, about 31 degrees in the afternoon, and there is a small chance of rain tonight. Check what the traffic is like on "
+         "the way to the station. Tomorrow will be cooler. I can also tell you about the news or play some music for you if you like.")
+
+
+@pytest.mark.parametrize("text,kept", [
+    ("play music", True), ("what is the time", True), ("what about the news", True), ("tell me about the match", True), ("play some music for me", True),
+    ("about 31 degrees in the afternoon", False), ("a small chance of rain to light", False), ("chance of rain", False), ("tonight", False)])
+def test_everyday_words_in_a_long_answer_are_not_his_echo(talking, monkeypatch, text, kept):
+    monkeypatch.setattr(utils, "saying", _LONG)
+    assert voice.over_him(text) == (text if kept else "")
+
+
+def test_muting_while_he_waits_for_you_lets_him_go_on(mic):
+    voice._ear.held, voice._ear.until = True, time.monotonic() + 5
+    voice._ear._put(b"", True)
+    assert utils.hold()
+    voice.MUTED = True
+    assert not utils.hold()
 
 
 def test_an_early_answer_to_his_question_counts_even_if_it_is_yes(talking, monkeypatch):
@@ -137,6 +157,13 @@ def test_the_natural_voice_pauses_goes_on_and_stops(speakers):
     stop[0] = True
     talk.join(1)
     assert Speakers.cut and sum(Speakers.heard) < 400
+
+
+def test_stopping_near_the_end_leaves_no_thread_behind(speakers):
+    until = time.monotonic() + .05
+    natural_voice.say("One is the first. Two is the second sentence, which is rather a long one to say. Three is the third sentence, and it is long as well.",
+                      "x", 190, 1, lambda: time.monotonic() > until, lambda: False, lambda: None)
+    assert _until(lambda: not any(t.name == "voice maker" for t in threading.enumerate()))
 
 
 def test_a_broken_natural_voice_hands_over_to_the_windows_one(speakers, monkeypatch):
