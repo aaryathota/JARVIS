@@ -45,7 +45,8 @@ def test_he_hears_you_while_he_talks_and_checks_for_stop_before_you_finish(mic, 
 @pytest.mark.parametrize("text,kept,stops", [
     ("Stop", "", 1), ("Jarvis stop", "", 1), ("okay stop it", "", 1), ("please stop talking", "", 1), ("that's enough", "", 1),
     ("shut down", "shut down", 1), ("Jarvis what's the time", "Jarvis what's the time", 1), ("stop the agents", "stop the agents", 1),
-    ("your storage is full", "", 0), ("storage is full from iCloud", "storage is full from iCloud", 1), ("stop at a charging point", "stop at a charging point", 1),
+    ("your storage is full", "", 0), ("storage is full from iCloud", "", 0), ("I love you", "", 0), ("thank you", "", 0),
+    ("not bank of games anchor games", "not bank of games anchor games", 1), ("what's the time", "what's the time", 1), ("stop at a charging point", "stop at a charging point", 1),
     ("play some music", "play some music", 1), ("what about tomorrow", "what about tomorrow", 1), ("why", "why", 1),
     ("yeah", "", 0), ("oh okay nice", "", 0), ("full", "", 0), ("", "", 0)])
 def test_words_said_over_him(talking, text, kept, stops):
@@ -62,6 +63,27 @@ _LONG = ("The weather in Mumbai is warm today, about 31 degrees in the afternoon
 def test_everyday_words_in_a_long_answer_are_not_his_echo(talking, monkeypatch, text, kept):
     monkeypatch.setattr(utils, "saying", _LONG)
     assert voice.over_him(text) == (text if kept else "")
+
+
+def test_his_echo_is_known_by_what_he_was_saying_then(talking, monkeypatch):
+    assert voice.over_him("I'm operating", "I’m operating smoothly on your PC.") == ""         # curly, as the AI writes it
+    monkeypatch.setattr(utils, "saying", "The next line")
+    assert voice.over_him("what is new in Mumbai today", "Here is what is new in Mumbai today.") == "" and not talking
+
+
+def test_a_burst_of_his_echo_does_not_make_him_pause(mic, talking, monkeypatch):
+    held = []
+    monkeypatch.setattr(voice.stop_word, "Spotter", lambda on_stop: types.SimpleNamespace(check=lambda sound: held.append(utils.hold())))
+    monkeypatch.setattr(voice, "transcribe", lambda sound: "I love you")
+    mic.tape = [HUSH] * 20 + [LOUD] * 18 + [HUSH] * 60
+    assert voice.listen() == "" and held and True not in held and not talking
+
+
+def test_a_sentence_you_paused_in_stays_one_command(mic, monkeypatch):
+    parts = iter(["Open bank of games in my", "Google"])
+    monkeypatch.setattr(voice, "transcribe", lambda sound: next(parts))
+    mic.tape = [HUSH] * 20 + [LOUD] * 30 + [HUSH] * 30 + [LOUD] * 15 + [HUSH] * 60
+    assert voice.listen() == "Open bank of games in my Google"
 
 
 def test_muting_while_he_waits_for_you_lets_him_go_on(mic):

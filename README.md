@@ -43,7 +43,7 @@ without that, set the environment variable `JARVIS_NO_PLAN=1` first.
   best one on your screen (only if that page is in front), and JARVIS explains it with next steps. It opens in Notepad, or as a
   picture in Paint if the topic is visual. Add "in Notepad" or "in Paint" to choose, or say "research what's on my screen".
   Reports stay in `reports/`.
-- Talk over him whenever you like: he pauses as soon as you speak, drops the rest and listens. "Yeah" or "mm-hmm" doesn't interrupt him, and work he
+- Talk over him whenever you like: he pauses after about half a second, drops the rest and listens. Start short ones with a command, a question word or "Jarvis": other short phrases count as his own echo from the speakers. "Yeah" or "mm-hmm" doesn't interrupt him, and work he
   has started goes on.
 - "Stop" ends what he is saying or doing, also while he is talking. "Go to sleep" and "wake up" work too.
 - "Shut down" (or "quit") closes all of JARVIS at once, even while a Short is being made. Your PC stays on.

@@ -22,7 +22,8 @@ def _where(command):
     answer = ask_ai(f"""The user told a voice assistant: "{command}"
 
 {conversation_memory.just_said()}
-Which ONE web page do they want? "it", "that" and "there" mean what the conversation was about. Reply with only JSON:
+Which ONE web page do they want? "it", "that" and "there" mean what the conversation was about.
+A correction ("not A, B", "no, B", "I said B") means B and not A, even if A was just opened. Reply with only JSON:
 {{"site": one of {", ".join(recent.SEARCH)} if they want to look something up, else "",
  "address": the address of the one website they named, else "",
  "search": what to look up there, as few words as needed, else ""}}""", 200) or ""

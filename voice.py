@@ -161,7 +161,7 @@ class _Ear:
         detector.reset()
         before, phrase, chances = deque(maxlen=BEFORE), [], deque(maxlen=4)
         quiet = spoken = count = 0
-        over = False                                  # did you say this while he was talking?
+        over = False                                  # what he was saying while you said this, if he was talking
         while self.wanted():
             data = stream.read(BLOCK)
             block = np.frombuffer(data, np.int16)
@@ -178,14 +178,15 @@ class _Ear:
             if not phrase:
                 before.append(data)
                 if sum(c > .5 for c in chances) >= 3:
-                    phrase, quiet, spoken, self.hearing, over, self.held = list(before), 0, 3, True, utils.SPEAKING, False
+                    phrase, quiet, spoken, self.hearing, self.held = list(before), 0, 3, True, False
+                    over = utils.SPEAKING and utils.saying
                 elif self.finish.is_set():            # key released and nothing was said
                     self.finish.clear()
                     self._put(b"".join(before) if self.forced and max(chances) > .3 else b"")
                 continue
             phrase.append(data)
-            over = over or utils.SPEAKING
-            self.held = self.held or over and spoken >= 9 and self.false_alarms < 3
+            over = over or utils.SPEAKING and utils.saying
+            self.held = self.held or bool(over) and spoken >= 20 and self.false_alarms < 3      # his echo gets through for up to .6 s (measured)
             if utils.SPEAKING and count % 6 == 0 and not re.search(r"\b(?:stop|shut|quiet)\b", utils.saying, re.I):     # his own words: let Whisper decide
                 self.spotter = self.spotter or stop_word.Spotter(hush)
                 self.spotter.check(b"".join(phrase[-70:]))
@@ -209,24 +210,32 @@ def hush():
 
 _STOP = re.compile(r"(?:(?:hey|ok|okay|no|please|just|jarvis|can you) )*(?:stop|be quiet|quiet|shut up|enough|that's enough)(?: (?:stop|it|talking|now|please|jarvis|speaking|reading|there))*", re.I)
 _NODDING = re.compile(r"(?:(?:yeah|yes|yep|yup|ya|ok|okay|right|sure|nice|cool|great|good|wow|oh|ah|uh|um|hm+|mm+|huh|haha|i see|got it|alright|really|true|no way|achha|haan) ?)+", re.I)
+# How a short interruption has to start. His echo, half heard, comes out as "I love you" or "thank you".
+_CLEAR = re.compile(r"(?:(?:hey|ok|okay|no|please|and|but|so|now|then|just|also|wait|sorry) )*(?:jarvis|wait|no|not|who|what|when|where|why|how|which|is|are|do|does|did"
+                    r"|can|could|will|would|should|i want|i need|i said|i meant?|open|close|play|pause|resume|next|skip|search|google|find|show|tell|read|check|set|remind|call|send"
+                    r"|write|make|create|start|run|stop|cancel|turn|go|give|take|add|delete|remove|save|switch|use|try|say|repeat|again|continue|explain|translate|mute|volume"
+                    r"|louder|quieter|lock|shut|quit|exit|actually|instead|forget|never ?mind)(?:'\w+|s)?\b", re.I)
 _ORDER = re.compile(r"(?:(?:hey|ok|okay|no|please) )*(?:jarvis|stop|cancel|shut ?down|quit|exit)\b", re.I)
 
 
-def over_him(text):
-    """What to do with words heard while he was talking: "stop" quiets him, "yeah" and his own echo don't count, anything else
-    is you interrupting: he gives way and listens to that"""
+def over_him(text, saying=None):
+    """What to do with words heard while he was talking: "stop" quiets him, "yeah" and his own echo don't count, a clear
+    command, question or longer sentence is you interrupting: he gives way and listens to that"""
     global answering
+    saying = (saying or utils.saying).replace("’", "'")
     if _STOP.fullmatch(text):
         hush()
         return ""
-    words, his = re.findall(r"[\w']+", text.lower()), re.findall(r"[\w']+", utils.saying.lower())
+    words, his = re.findall(r"[\w']+", text.lower()), re.findall(r"[\w']+", saying.lower())
     # An echo is a run of his own words; single ones match by chance. A short one must match fully: "play some music for me" may answer his offer.
     runs = SequenceMatcher(None, words, his, False).get_matching_blocks()
     same = sum(m.size for m in runs if m.size >= min(3, len(words)))
-    asked = utils.saying.rstrip().endswith("?")
+    asked = saying.rstrip().endswith("?")
     if words and not asked and _NODDING.fullmatch(" ".join(words)):
         return ""
-    if not words or same >= (.6 if len(words) > 5 else 1) * len(words) and (len(words) > 2 or not asked and not _ORDER.match(text)):
+    if not words or same >= (.6 if len(words) > 5 else 1) * len(words) and (len(words) > 2 or not asked and not _ORDER.match(text)) \
+            or len(words) < 6 and not asked and not _CLEAR.match(text):
+        print(f"[MIC] Not meant for him: {text}")
         _ear.false_alarms += 1
         return ""
     _ear.false_alarms = 0
@@ -271,7 +280,7 @@ def _tidy(text):
     """Whisper writes sentences; commands are matched without punctuation ('at 6.30.' -> 'at 6:30')"""
     text = re.sub(r"\b(at|by|to|till|until|from|for|around|before|after) (1?\d|2[0-3])\.([0-5]\d)\b", r"\1 \2:\3", text.strip(), flags=re.I)
     text = re.sub(r"\b(?:javis|jarvish|jervis|jarves|jarvi|jarviz)\b", "Jarvis", text, flags=re.I)
-    text = re.sub(r"[,!?;…\"]+|\.(?=\s|$)", " ", text.replace("’", "'"))
+    text = re.sub(r"[,!?;…\"]+|\.+(?=\s|$)", " ", text.replace("’", "'"))
     return " ".join(text.split())
 
 
@@ -310,6 +319,22 @@ def transcribe(sound):
 
 
 # ------------------------------------------------------------------------------------------ for the rest of JARVIS
+_UNFINISHED = re.compile(r"\b(?:my|your|our|the|an?|to|of|and|or|but|because|if)$", re.I)
+
+
+def _the_rest():
+    """You stopped in the middle of a sentence ("open it in my..."): what you say next belongs to it"""
+    began = time.monotonic()
+    while LISTENING_ACTIVE and not MUTED and time.monotonic() - began < (LONGEST[False] if _ear.hearing else 1.5):
+        try:
+            _, sound, over = _ear.phrases.get(timeout=.03)
+        except queue.Empty:
+            continue
+        text = transcribe(sound) if sound else ""
+        return over_him(text, over) if over else text
+    return ""
+
+
 def type_in(text):
     """Hand JARVIS a typed command or answer, even while the microphone is open"""
     typed.put(text)
@@ -359,7 +384,9 @@ def listen(push_to_talk=False):
             try:
                 text = transcribe(sound) if sound else ""
                 if over and not push_to_talk:
-                    text = over_him(text)
+                    text = over_him(text, over)
+                if _UNFINISHED.search(text) and not push_to_talk:
+                    text = f"{text} {_the_rest()}".strip()
             finally:
                 _ear.reading = False
             if MUTED and not push_to_talk:           # muted while listening: ignore what it heard
