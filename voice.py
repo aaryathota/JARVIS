@@ -314,8 +314,12 @@ def _tidy(text):
     return " ".join(text.split())
 
 
+_groq_back = 0                                            # when Groq may be asked again after its limit
+
+
 def transcribe(sound):
     """The words in 16 kHz mono sound, or '' if there are none"""
+    global _groq_back
     samples = np.frombuffer(sound, np.int16).astype(np.float32)
     if len(samples) < RATE * .2:
         return ""
@@ -323,7 +327,7 @@ def transcribe(sound):
     sound = samples.astype(np.int16).tobytes()
     try:
         from ai import _get_client
-        client = _get_client()
+        client = _get_client() if time.monotonic() > _groq_back else None
         if client:
             file = io.BytesIO()
             with wave.open(file, "wb") as w:
@@ -338,6 +342,9 @@ def transcribe(sound):
             text = answer.text.strip()
             return "" if _IMAGINED.fullmatch(text) or text == _HINT else _tidy(text)
     except Exception as e:
+        if getattr(e, "status_code", 0) == 429:            # the free limit: asking again for every sound only keeps it used up
+            wait = re.match(r"[\d.]+", str(getattr(getattr(e, "response", None), "headers", {}).get("retry-after", "")))
+            _groq_back = time.monotonic() + min(900, max(20, float(wait[0]) if wait else 60))
         print(f"[MIC] Whisper not available ({type(e).__name__}), using Google")
     try:
         return _tidy(sr.Recognizer().recognize_google(sr.AudioData(sound, RATE, 2), language="en-IN"))

@@ -13,6 +13,7 @@ DEFAULTS = {
     "movement": "playful",         # still | gentle | playful
     "energy": 0.8,                 # animation intensity, 0 - 1
     "talkative": True,             # small speech bubbles of his own
+    "notice": True,                # comment when you've been watching, studying or coding for long
     "quiet": False,                # do not disturb
     "hide_fullscreen": True,
     "voice_on": True,

@@ -305,3 +305,42 @@ def test_and_tomorrow_keeps_the_place(monkeypatch):
     for c in ("what's the weather in pune", "and what about tomorrow", "what's the weather"):
         main.execute(c)
     assert asked[:2] == [("Pune", 0), ("Pune", 1)] and asked[2][0] != "Pune"
+
+
+def test_windows_side_by_side(monkeypatch):
+    """The sentences that went wrong on 2 January"""
+    found, done, opened = {"": 1, "claude": 2, "chrome": 3, "notepad": 4}, [], []
+    monkeypatch.setattr(hands, "find_window", lambda name: found.get(name))
+    monkeypatch.setattr(hands, "pair", lambda a, b: done.append((a, b)))
+    monkeypatch.setattr(hands.pc, "open_things", lambda name: opened.append(name) or [])
+    for c in ("lets multitask minimize this particular tab and open my claude next to it", "no i mean resize this tab particularly and open cloud right next to it",
+              "put claude next to this window", "open claude beside it", "this window and claude side by side", "split the screen with claude"):
+        assert hands.handle(c, print), c
+    assert done == [(1, 2)] * 6 and not opened
+    hands.handle("put chrome and notepad side by side", print)
+    assert done[-1] == (3, 4)
+    said = []
+    assert hands.handle("open photoshop next to it", said.append) and "photoshop" in said[0]
+    assert not hands.handle("what is next to the gateway of india", print) and not hands.handle("put milk on my list", print)
+
+
+def test_bigger_smaller_and_back(monkeypatch):
+    where, done = {1: [0, 0, 50, 100]}, []
+    monkeypatch.setattr(hands, "find_window", lambda name: 1 if name in ("", "chrome") else None)
+    monkeypatch.setattr(hands, "_share", lambda h: where[h])
+    monkeypatch.setattr(hands, "place", lambda h, spot: done.append(spot))
+    for c in ("make this wider", "make chrome a bit smaller", "resize this window to half the screen", "make it 70 percent", "minimize", "maximize this tab"):
+        assert hands.handle(c, print), c
+    assert done == [[0, 0, 65.0, 100], [5.0, 10.0, 40.0, 80.0], [0, 0, 50, 100], [0, 0, 70, 100], "minimize", "maximize"]
+    for how in hands._SIZE:
+        x, y, w, h = hands._resized([60, 0, 40, 100], how)
+        assert x >= 0 and y >= 0 and x + w <= 100 and y + h <= 100
+
+
+def test_a_lone_word_without_his_name_is_ignored(monkeypatch):
+    import types
+    monkeypatch.setattr(ir.tasks, "current", lambda: types.SimpleNamespace(followup=True, intent=""))
+    monkeypatch.setattr(ir, "_ask", lambda *a, **k: '{"intent": "open_website", "target": "cloud", "confidence": 0.7}', raising=False)
+    import ai
+    monkeypatch.setattr(ai, "ask", lambda *a, **k: '{"intent": "open_website", "target": "cloud", "confidence": 0.7}', raising=False)
+    assert ir.route("cloud")["intent"] == "ignore"

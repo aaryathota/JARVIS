@@ -398,6 +398,8 @@ def route(command):
             intent = "chat"
         elif intent == "chat" and followup and confidence < SURE:
             intent = "ignore"                         # he stays quiet rather than guess
+        elif followup and confidence < .8 and len(norm.split()) < 3:
+            intent = "ignore"                         # a lone word ("cloud") is not a command
 
         result = {
             "intent": intent,

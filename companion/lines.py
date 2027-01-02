@@ -9,8 +9,8 @@ LINES = {
     "evening": ["Good evening. What are we working on?"],
     "sleep": ["Mic's off. Click me or press Ctrl+Alt+J to wake me.", "Nap time. Click me when you need me."],
     "click": ["Hmm? Need something?", "I'm here. What's up?", "Yes?"],
-    "pet": ["Hehe, that tickles.", "Okay, okay. I'm awake.", "You again? I like it."],
-    "drop": ["Nice spot.", "I can see everything from here.", "Cosy."],
+    "pet": ["Hehe, that tickles.", "Okay, okay. I'm awake.", "You again? I like it.", "Left a bit... perfect."],
+    "drop": ["Nice spot.", "I can see everything from here.", "Cosy.", "Ooh, new view."],
     "researching": ["Ooh, interesting. Let's investigate.", "Let me look into that."],
     "working": ["On it.", "Leave this one to me."],
     "done": ["Done! That was easy.", "All finished."],
@@ -30,8 +30,10 @@ LINES = {
 }
 # what he says when he comes to look at what you're doing, by words in the window's title
 WATCHING = [
+    (r"lecture|tutorial|course|exam|syllabus|leetcode|geeksforgeeks|\.pdf", ["Studying? I'll be quiet. Mostly.", "You've got this.", "Quiz me after?"]),
     (r"visual studio|code|\.py|\.js|github|pycharm", ["Ooh, code. Does it work?", "Need a second pair of eyes?"]),
-    (r"youtube|netflix|prime video|twitch", ["What are we watching?", "Scoot over, I want to see too."]),
+    (r"youtube|netflix|prime video|twitch", ["What are we watching?", "Scoot over, I want to see too.", "I'll get the popcorn."]),
+    (r"instagram|reddit|facebook", ["Anything funny?", "Show me the good ones."]),
     (r"spotify|music", ["Good tune?", "Turn it up!"]),
     (r"word|docs|notion|powerpoint|slides", ["Writing something good?", "You've got this."]),
     (r"excel|sheets", ["So many little boxes."]),

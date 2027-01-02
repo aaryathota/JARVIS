@@ -555,6 +555,30 @@ def front_title():
     return text.value
 
 
+def open_titles():
+    """Titles of every open window. They stay on this PC (companion/habits.py)."""
+    found, text = [], ctypes.create_unicode_buffer(300)
+
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
+    def each(hwnd, _):
+        if user32.IsWindowVisible(wintypes.HWND(hwnd)) and user32.GetWindowTextW(hwnd, text, 300):
+            found.append(text.value)
+        return True
+    user32.EnumWindows(each, 0)
+    return found
+
+
+class _LastInput(ctypes.Structure):
+    _fields_ = [("size", wintypes.UINT), ("time", wintypes.DWORD)]
+
+
+def idle_seconds():
+    """Since you last touched the mouse or keyboard"""
+    info = _LastInput(ctypes.sizeof(_LastInput))
+    user32.GetLastInputInfo(ctypes.byref(info))
+    return ((ctypes.windll.kernel32.GetTickCount() - info.time) & 0xFFFFFFFF) / 1000
+
+
 def full_screen_app():
     """Is a game, presentation, video or full-screen app in front?"""
     state = ctypes.c_int()

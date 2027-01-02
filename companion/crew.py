@@ -14,11 +14,12 @@ from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, QSiz
 from PySide6.QtGui import QColor, QCursor, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QWidget
 
-from companion.windows import FLOATING, icon
+from companion.windows import FLOATING, front_window, icon
 from tasks import AGENTS
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 IDLE, BLINK, LEFT, RIGHT, WORK, WORK2, HAPPY, HAPPY2 = range(8)
+AT_WINDOW = {"scout", "dash", "tube"}                        # they work on your screen, so they go and stand there
 MINE = ("JARVIS", "thinks about it", "#ff8fc0")
 PICTURE = {"scout": "screen", "dj": "music", "tube": "play", "sage": "search", "clipper": "film", "penny": "mail", "dash": "bolt", "vera": "check"}
 TRY = {"scout": "What's on my screen?", "dj": "Play some lofi", "tube": "Search YouTube for drone videos", "sage": "Research electric cars in depth",
@@ -106,6 +107,7 @@ class Agent(Floating):
         self.pose, self.lift, self.at = IDLE, 0.0, None           # lift: pixels above the ground
         self.happy_until = self.next_blink = self.next_hop = 0
         self.hop = None
+        self.spot, self.spot_until, self.next_walk = None, 0, time.monotonic() + random.uniform(8, 25)
 
     def paintEvent(self, _):
         p = QPainter(self)
@@ -234,6 +236,7 @@ class Crew(QObject):
     def _tick(self):
         now = time.monotonic()
         step, self.last = min(.1, now - self.last), now
+        self.moving = bool(self.files)
         self._sort_files(now)
         mouse = QCursor.pos()
         area = self.robot.screen().availableGeometry()
@@ -243,6 +246,7 @@ class Crew(QObject):
         for file in list(self.files.values()):
             self._move_file(file, loose, area, mouse, now, step)
         self._hover(mouse)
+        self.timer.setInterval(16 if self.moving else 40)        # 60 steps a second only while something really moves
         if not self.files and not self.agents and not self.tasks:
             self.timer.stop()
 
@@ -265,6 +269,33 @@ class Crew(QObject):
         agent = self.agents.get(file.task["agent"])
         return agent if agent and not agent.property("leaving") else None
 
+    def _walk(self, agent, home, area, working, now):
+        """Where this agent goes now: to your window while it works there, a stroll or a visit to a friend when it is free, else its own place"""
+        if working and agent.name in AT_WINDOW:
+            if now > agent.spot_until:
+                agent.spot, agent.spot_until = self._on_window(agent, area), now + 2
+        elif now > agent.spot_until:
+            agent.spot = None
+            if now > agent.next_walk and not working:
+                agent.next_walk, agent.spot_until = now + random.uniform(18, 50), now + random.uniform(5, 9)
+                friends = [a for a in self.agents.values() if a is not agent and not a.property("leaving") and a.at]
+                if friends and random.random() < .5:                                       # says hello to one of the others
+                    friend = random.choice(friends)
+                    agent.spot = QPointF(friend.at.x() + (46 if friend.at.x() < area.center().x() else -46), friend.at.y())
+                    agent.happy_until = friend.happy_until = now + 3
+                else:
+                    agent.spot = random.random() < .4 and self._on_window(agent, area) or QPointF(random.randint(area.left(), area.right() - agent.width()), home.y())
+        elif working:
+            agent.spot = None
+        return agent.spot or home
+
+    def _on_window(self, agent, area):
+        """Standing on the top edge of the window you are using, if there is room above it"""
+        window = front_window(self.robot.screen())
+        if not window or window.top() - agent.height() < area.top() or window.width() < 200:
+            return None
+        return QPointF(min(max(window.left() + random.uniform(.1, .8) * window.width(), area.left()), area.right() - agent.width()), window.top() - agent.height() + 4)
+
     def _move_agent(self, agent, number, area, mouse, now, step):
         if now < agent.born:
             return
@@ -279,14 +310,18 @@ class Crew(QObject):
             area.bottom() - agent.height() + 2)
         if not leaving:
             goal.setX(min(max(goal.x(), area.left()), area.right() - agent.width()))
+        working = any(t["agent"] == agent.name for t in self.tasks)
+        if not leaving and not calm:
+            goal = self._walk(agent, goal, area, working, now)
         way = goal - agent.at
         far = math.hypot(way.x(), way.y())
-        agent.at = goal if calm or far < 1 else agent.at + way * min(1, step * 5)
+        pace = min(step * 5, step * (420 if agent.spot else 900) / max(1, far))         # a walk, not a jump across the screen
+        agent.at = goal if calm or far < 1 else agent.at + way * min(1, pace)
+        self.moving = self.moving or far > 2 or now < agent.happy_until or agent.hop is not None or working
         if leaving and (calm or far < 14):
             agent.close()
             del self.agents[agent.name]
             return
-        working = any(t["agent"] == agent.name for t in self.tasks)
         if now > agent.next_blink:
             agent.next_blink = now + random.uniform(2, 6)
         look = mouse.x() - agent.geometry().center().x()
@@ -297,6 +332,7 @@ class Crew(QObject):
         elif agent.next_blink - now < .13:
             pose = BLINK
         else:
+            look = way.x() * 300 if far > 20 else look                                  # where they are going, else the mouse
             pose = LEFT if look < -260 else RIGHT if look > 260 else IDLE
         if calm:
             pose, lift = (WORK if working else IDLE), 0.0

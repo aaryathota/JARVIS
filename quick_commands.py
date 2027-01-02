@@ -27,16 +27,14 @@ _KEYS = [
     (r"go back|back|previous page", "alt+left", 1),
     (r"go forward|forward|next page", "alt+right", 1),
     (r"(?:refresh|reload)(?: (?:the |this )?page)?", "f5", 1),
-    (r"scroll down", "pgdn", 1),
-    (r"scroll up", "pgup", 1),
+    (r"scroll(?: down)?(?: (?:this|the)(?: \w+)?)?(?: (?:a bit|a little|more))?", "pgdn", 1),
+    (r"scroll up(?: (?:this|the)(?: \w+)?)?(?: (?:a bit|a little|more))?", "pgup", 1),
     (r"scroll (?:down )?to (?:the )?bottom|go to (?:the )?bottom", "end", 1),
     (r"scroll (?:up )?to (?:the )?top|go to (?:the )?top", "home", 1),
     (r"zoom in", "ctrl+plus", 1),
     (r"zoom out", "ctrl+minus", 1),
     (r"(?:full ?screen|exit full ?screen)", "f11", 1),
     (r"(?:show|go to) (?:the |my )?desktop|minimi[sz]e (?:everything|all(?: windows)?)", "win+d", 1),
-    (r"minimi[sz]e(?: (?:the |this )?window| this)?", "win+down", 2),
-    (r"maximi[sz]e(?: (?:the |this )?window| this)?", "win+up", 1),
     (r"(?:snap|move)(?: (?:the |this )?window)? (?:to the )?left", "win+left", 1),
     (r"(?:snap|move)(?: (?:the |this )?window)? (?:to the )?right", "win+right", 1),
     (r"(?:switch|next|change) window|switch windows", "alt+tab", 1),
@@ -235,6 +233,10 @@ def handle(command, say):
                 pc.keys(combo, times)
                 print(f"[QUICK] {combo}")
                 return True
+        if re.fullmatch(r"(?:how (?:long|much time) (?:have i|did i|was i|am i) .*(?:youtube|video|watch|netflix|stud|cod(?:e|ing)|instagram|reddit|social media|scroll).*|(?:my |what(?:s| is|'s) my )?screen time(?: today)?|what have i been doing(?: today| all day)?)", c):
+            from companion.habits import today
+            say(today.told(c))
+            return True
         if _time_and_pc(c, say) or _navigate(c, say):
             return True
         plain = c.replace("'", "")
@@ -246,7 +248,11 @@ def handle(command, say):
                 say("The window in front is a terminal or the desktop, so I left it open.")
             return True
         if m := re.fullmatch(r"(?:close|quit|exit) (?:the |my )?(.+?)(?: app| window)?", c):
-            done = pc.close_app(m.group(1))
+            name = re.sub(r" tab$", "", m.group(1))
+            done = None if c.endswith(" tab") else pc.close_app(name)
+            if not done and hands.close_tab(name):
+                say(f"Closed {name}.")
+                return True
             if done is None:
                 return False
             say(f"Closing {m.group(1)}." if done else f"{m.group(1)} isn't open.")

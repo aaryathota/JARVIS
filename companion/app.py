@@ -26,6 +26,7 @@ from companion import settings as store
 from companion import windows
 from companion.brain import Brain
 from companion.crew import Crew
+from companion.habits import today as habits
 from companion.hotkeys import Hotkeys, show
 from companion.lines import about, line
 from companion.mood import Mood
@@ -731,6 +732,23 @@ class Companion(QObject):
             self.show_mood()
         self._idle_life()
         self._watch_job()
+        self._notice()
+
+    def _notice(self):
+        """Every few seconds: have you been watching, studying or coding for long?"""
+        self._look = (getattr(self, "_look", 0) + 1) % 5
+        if self._look or not self.settings["notice"] or self.mood.asleep:
+            return
+        import screen_reader
+        private = lambda title: any(p.strip() and p.strip() in title.lower() for p in screen_reader.PRIVATE)
+        front = windows.front_title()
+        free = (self.mood.state() in ("idle", "sleepy") and self.settings["talkative"] and not self.hushed and not self.tag
+                and self._may_bubble() and not self.hidden_for_full_screen)
+        if found := habits.look("" if private(front) else front, [t for t in windows.open_titles() if not private(t)], windows.idle_seconds(), free):
+            self.robot.js("gesture", found[0])
+            self.bubble_say(found[1])
+            self.push("line", found[1])
+            self._speak(found[1])
 
     def _watch_job(self):
         status = sys.modules.get("job_status")

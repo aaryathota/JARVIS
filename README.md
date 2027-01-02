@@ -47,6 +47,8 @@ without that, set the environment variable `JARVIS_NO_PLAN=1` first.
   "draw a cat", "take notes about photosynthesis in Notepad" or "click the Home button" do what they say. Notes are saved in Documents\JARVIS Notes; drawings only if you say "save it", in Pictures\JARVIS Drawings.
   Say stop or move the mouse and he lets go. Anything that sends, pays, deletes or signs in waits for your typed yes, and he never types in password boxes or terminals.
   For bigger requests the names of your open windows and of the buttons in the front one go to the AI; not those of banking, wallet, password or private windows.
+- Arrange windows in your own words: "open Claude next to it", "make this smaller", "resize this to half", "split the screen with Notepad", "swap the windows", "close YouTube" (only that tab), and "put it back" to undo.
+- He notices long stretches: an hour of YouTube, a long study or coding session, or YouTube still open while you study. Ask "how long have I been on YouTube" or "what have I been doing today". These comments come from window titles alone, are made on your PC without AI, and skip private windows; nothing is saved. Turn it off in Settings: "Notice what I'm doing".
 - "Go to sleep" closes the microphone. Click him or press Ctrl+Alt+J to wake him.
 - If Groq doesn't answer or isn't sure what you meant, Claude is asked.
 - He only acts on sentences with his name in them, in the 8 seconds after an answer also without it, and "stop" always works while he talks or works. F8 switches the microphone off and on.
@@ -78,7 +80,7 @@ Ask for the next thing while he is still busy. Every running task is one file fl
 it is, who is on it and for how long. "What are you doing" lists them, "stop" ends the newest, "stop the DJ" ends that one and
 "stop everything" ends all.
 
-"Run my agents" brings the crew onto the screen, and each one carries the files of its own tasks. "Send my agents home" puts them away.
+"Run my agents" brings the crew onto the screen, and each one carries the files of its own tasks. "Send my agents home" puts them away. Free agents stroll around and greet each other; Scout, Tube and Dash stand on the window they are working on.
 
 | Agent | Does | Try |
 |---|---|---|
