@@ -6,6 +6,7 @@ import pytest
 
 import ai
 import extras
+import hands
 import intent_router as ir
 import long_memory
 import office
@@ -172,7 +173,7 @@ def test_a_change_that_breaks_a_formula_is_taken_back_and_done_again(monkeypatch
     monkeypatch.setattr(office, "change_sheet", lambda book, plan: tried.append(plan) or 1)
     monkeypatch.setattr(office, "_errors", lambda s: ["B5"] if tried and tried[-1] == "bad" else [])
     monkeypatch.setitem(office._last, "undo", lambda book: tried.append("undone"))
-    monkeypatch.setattr(office, "_plan_change", lambda *a: "good")
+    monkeypatch.setattr(office, "_plan_change", lambda *a, **k: "good")
     office._change_and_check(sheet, "bad", "add books")
     assert tried == ["bad", "undone", "good"]
 
@@ -215,3 +216,36 @@ def test_the_words_he_offered_need_no_name(monkeypatch):
     assert voice.for_him("Play the first one") and not voice.for_him("Play the second one") and not voice.for_him("Please come to me")
     monkeypatch.setattr(voice.utils, "ended", 50)
     assert not voice.for_him("Play the first one")
+
+
+def test_the_plan_is_used_item_by_item_while_it_is_written(monkeypatch):
+    seen = []
+    def pieces():
+        for piece in ('{"title": "Trip", "ro', 'ws": [["Item", "Am', 'ount"], ["a]", 5', '], ["b", 6]], "say": "Done', '."}'):
+            seen.append(piece)
+            yield piece
+    monkeypatch.setattr(ai, "uses_claude", lambda hard: True)
+    monkeypatch.setattr(ai, "stream_claude", lambda p: pieces())
+    live = hands.Live("q", "rows", 100)
+    rows = iter(live)
+    assert next(rows) == ["Item", "Amount"] and len(seen) == 3 and live.made == {"title": "Trip"}
+    assert list(rows) == [["a]", 5], ["b", 6]] and live.made["say"] == "Done."
+    monkeypatch.setattr(ai, "stream_claude", lambda p: iter(('{"rows": [["a", 1], ["b"',)))
+    with pytest.raises(hands.LetGo, match="halfway"):
+        list(hands.Live("q", "rows", 100))
+    monkeypatch.setattr(ai, "stream_claude", lambda p: iter(()))
+    monkeypatch.setattr(hands, "_ask", lambda *a, **k: {"rows": [[1]], "say": "x"})
+    assert hands.Live("q", "rows", 100).whole() == {"rows": [[1]], "say": "x"}
+
+
+@pytest.mark.parametrize("words", ["write a two-day sick leave letter for my teacher", "I need a leave letter in Word", "make me a budget sheet"])
+def test_letters_and_sheets_need_no_ai_to_be_understood(monkeypatch, words):
+    done = []
+    monkeypatch.setattr(office, "work", lambda c, say: done.append(c))
+    assert office.handle(words, print) and done == [words]
+
+
+def test_opening_paint_to_draw_is_a_drawing(monkeypatch):
+    done = []
+    monkeypatch.setattr(hands, "draw", lambda what, say: done.append(what))
+    assert hands.handle("can you open paint and draw me a cat", lambda t: None) and done == ["a cat"]

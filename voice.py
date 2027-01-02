@@ -411,7 +411,7 @@ def transcribe(sound):
             with wave.open(file, "wb") as w:
                 w.setnchannels(1), w.setsampwidth(2), w.setframerate(RATE)
                 w.writeframes(sound)
-            answer = client.with_options(timeout=7, max_retries=0).audio.transcriptions.create(
+            answer = client.with_options(timeout=3 if here else 7, max_retries=0).audio.transcriptions.create(
                 file=("speech.wav", file.getvalue()), model=model, language="en", prompt=_HINT,
                 temperature=0, response_format="verbose_json")
             parts = [s if isinstance(s, dict) else vars(s) for s in (getattr(answer, "segments", None) or [])]

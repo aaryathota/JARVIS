@@ -4,10 +4,12 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def fresh(monkeypatch, tmp_path):
+    import ai
     import checker
     import conversation_memory
     import desktop_control as pc
     import hands
+    import jarvis_events
     import recent
     monkeypatch.setattr(conversation_memory, "CONV_FILE", str(tmp_path / "talk.json"))
     empty = conversation_memory.ConversationMemory()
@@ -16,6 +18,8 @@ def fresh(monkeypatch, tmp_path):
     monkeypatch.setattr(pc, "site_in_front", lambda sites: "")
     monkeypatch.setattr(hands, "BOXES", {})            # searches open directly: no real typing
     monkeypatch.setattr(hands, "find_window", lambda name: None)
+    monkeypatch.setattr(ai, "stream_claude", lambda *a, **k: iter(()))
+    monkeypatch.setattr(jarvis_events, "_listeners", jarvis_events._listeners[:])
     monkeypatch.setattr(checker, "_problems", lambda *a, **k: None)
     for name, value in {"_site": ("", 0.0), "searched": ("", 0.0), "weather": ("", 0.0), "results": [], "last_open": None, "last_command": ("", "")}.items():
         monkeypatch.setattr(recent, name, value)

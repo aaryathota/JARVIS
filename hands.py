@@ -20,6 +20,7 @@ from ctypes import wintypes
 import control
 import desktop_control as pc
 import jarvis_events
+import tasks
 
 BOXES = {"youtube": "https://www.youtube.com", "google": "https://www.google.com"}
 _TERMINALS = {"claude", "windowsterminal", "cmd", "powershell", "pwsh", "conhost", "mintty", "wsl"}
@@ -226,12 +227,12 @@ class _Mouse:
         ctypes.windll.user32.mouse_event(2 if down else 4, 0, 0, 0, 0)
         self.down = down
 
-    def click(self, x, y):
-        self.go(x, y)
+    def click(self, x, y, seconds=.28, rest=.15):
+        self.go(x, y, seconds)
         self.press(True)
         time.sleep(.03)
         self.press(False)
-        time.sleep(.15)
+        time.sleep(rest)
 
 
 def _in_front(hwnd):
@@ -400,14 +401,11 @@ _COLOURS = ("black", "red", "orange", "yellow", "green", "blue", "purple", "brow
 
 def draw(what, say):
     """Draw it in Paint with the real mouse"""
-    say(f"Let me draw {what}.")
-    made = _ask(f"""Draw this as a simple, recognisable line drawing: "{what}".
-Reply with only JSON: {{"shapes": [...]}} with 8 to 45 shapes, in the order you'd draw them. The paper is 100 wide and 100 high; 0,0 is the top left; stay between 6 and 94.
+    shapes = Live(f"""Draw this as a simple, recognisable line drawing: "{what}".
+Reply with only JSON: {{"shapes": [...]}} with 8 to 45 shapes, in the order you'd draw them, those of one colour after each other where you can. The paper is 100 wide and 100 high; 0,0 is the top left; stay between 6 and 94.
 Each shape is one of {{"line": [[x,y],[x,y],...]}} (use many points for curves), {{"oval": [centre x, centre y, half width, half height]}}, {{"box": [x,y,width,height]}},
-each with "color": one of {", ".join(_COLOURS)}. Lines only, nothing is filled in. Put the parts in the right places and sizes to each other.""", "shapes", 3500, hard=True)
-    shapes = [(s.get("color"), points) for s in (made or {}).get("shapes", [])[:60] if isinstance(s, dict) and (points := _lines(s))]
-    if not shapes:
-        raise LetGo("I couldn't work out how to draw that. Try something simpler.")
+each with "color": one of {", ".join(_COLOURS)}. Lines only, nothing is filled in. Put the parts in the right places and sizes to each other.""", "shapes", 3500)
+    tasks.thread(lambda: say(f"Let me draw {what}."))          # he starts at once and talks meanwhile
     with _at_work():
         return _paint(what, shapes)
 
@@ -417,36 +415,46 @@ def _paint(what, shapes):
     open_already = {w[0] for w in windows()}
     subprocess.Popen(["mspaint.exe"])                 # an untitled page: nothing is saved unless you ask
     window = _wait(lambda: next((w[0] for w in windows() if w[2] == "mspaint" and w[0] not in open_already), None), 12)
+    paper, before = None, [None]
     if window:
-        time.sleep(.5)
         pc._to_front(window)
         place(window, "maximize")
-        time.sleep(.7)
-    paper = window and _paper(window)
+
+        def steady():                                 # the same twice: it has stopped growing
+            before.append(_paper(window))
+            return before[-1] == before[-2] and before[-1]
+        paper = _wait(steady, 5)
     if not paper:
         raise LetGo("I couldn't find the paper in Paint.")
-    tools = {name.lower(): (x, y) for name, kind, x, y in _controls(window)}
-    mouse, front, using = _Mouse(), _Front(window), "black"
+    look = lambda: {name.lower(): (x, y) for name, kind, x, y in _controls(window)}
+    tools = _wait(lambda: _colour("red", found := look()) and found, 3) or look()
+    mouse, front, using, drawn = _Mouse(), _Front(window), "black", False
     left, top, w, h = paper
     size = min(w, h)
     left, top = left + (w - size) // 2, top + (h - size) // 2
     try:
-        for colour, points in shapes:
+        for shape in shapes:
+            points = _lines(shape)
+            if not points:
+                continue
+            colour, drawn = shape.get("color"), True
             spot = _colour(colour, tools)
             if colour != using and spot:
-                mouse.click(*spot)
+                mouse.click(*spot, .1, .06)
                 using = colour
             spots = [(left + x * size / 100, top + y * size / 100) for x, y in points]
-            mouse.go(*spots[0], .06)
+            mouse.go(*spots[0], .04)
             front.check()
             mouse.press(True)
             for a, b in zip(spots, spots[1:]):
-                mouse.go(*b, min(.1, math.dist(a, b) / 2500))
-            time.sleep(.03)
+                mouse.go(*b, min(.08, math.dist(a, b) / 3500))
+            time.sleep(.02)
             mouse.press(False)
     finally:
         if mouse.down:
             mouse.press(False)
+    if not drawn:
+        raise LetGo("I couldn't work out how to draw that. Try something simpler.")
     drawing = (window, what)
 
 
@@ -488,6 +496,49 @@ def _ask(prompt, needs, room, hard=False):
         except (TypeError, ValueError, AttributeError):
             pass
     return None
+
+
+class Live:
+    """The AI's list, one item after the other while it is still writing the rest, so he can begin at once. It is asked right away;
+    `made` has what came before the list as soon as the first item is there, and everything at the end."""
+
+    def __init__(self, prompt, needs, room):
+        import ai
+        self.prompt, self.needs, self.room, self.made = prompt, needs, room, {}
+        self.pieces = ai.stream_claude(prompt) if ai.uses_claude(True) else iter(())
+
+    def __iter__(self):
+        text, at, count, closed = "", 0, 0, False
+        for piece in self.pieces:
+            text += piece
+            if not at and (m := re.search(rf'"{self.needs}"\s*:\s*\[', text)):
+                at = m.end()
+                try:
+                    self.made = json.loads(text[text.index("{"):m.start()].rstrip().rstrip(",") + "}")
+                except ValueError:
+                    pass
+            while at and not closed:
+                at += len(text[at:]) - len(text[at:].lstrip(" \r\n\t,"))
+                closed = text[at:at + 1] == "]"
+                try:
+                    item, at = json.JSONDecoder().raw_decode(text, at)
+                except ValueError:                    # the rest of it is still to come
+                    break
+                count += 1
+                yield item
+        try:
+            whole = json.loads(re.search(r"\{.*\}", text, re.S)[0])
+            self.made = whole if isinstance(whole.get(self.needs), list) else self.made
+        except (TypeError, ValueError, AttributeError):
+            if count and not closed:
+                raise LetGo("The AI stopped halfway, so this is only a part of it. Ask me again in a minute.")
+        if not count and not closed:                  # Claude can't be asked now
+            self.made = _ask(self.prompt, self.needs, self.room) or {}
+            yield from self.made.get(self.needs, [])
+
+    def whole(self):
+        list(self)
+        return self.made if self.needs in self.made else None
 
 
 _job = {"command": "", "windows": {}}                 # what you asked, and the windows by the short names the AI gets for them
@@ -678,7 +729,7 @@ def work(command, say):
 _SPOT = r"(top left|top right|bottom left|bottom right|left|right|top|bottom|cent(?:er|re)|middle)(?: (?:half|side|corner))?(?: of (?:the |my )?screen)?"
 
 
-_FILLER = re.compile(r"^(?:(?:no|so|now|and|then|ok|okay|please|jarvis|lets|let's|let us|multitask|i mean|i meant|i want you to|can you|could you|just)\b,? *)+")
+_FILLER = re.compile(r"^(?:(?:no|so|now|and|then|ok|okay|please|jarvis|lets|let's|let us|multitask|i mean|i meant|i want you to|i need you to|can you|could you|just)\b,? *)+")
 _THIS = re.compile(r"(?:this|that|it|the|current|my)?(?: ?(?:current|one|window|tab|page|screen|browser))*")
 _BESIDE = r"(?:next to|beside|alongside|side by side with)"
 _SIZE = {"smaller": (.8, .8), "bigger": (1.25, 1.25), "larger": (1.25, 1.25), "wider": (1.3, 1), "narrower": (.77, 1), "taller": (1, 1.3), "shorter": (1, .77)}
@@ -742,7 +793,7 @@ def handle(c, say):
         jobs = [(_who(m[2]), "minimize" if m[1].startswith("min") else "maximize" if m[1].startswith("max") else "restore")]
     elif m := re.fullmatch(rf"(?:move|put|snap|place|keep) (.+?) (?:to|on|in|at) (?:the )?{_SPOT}", c):
         jobs = [(_who(m[1]), m[2].replace("centre", "center"))]
-    elif m := re.fullmatch(r"(?:draw|sketch)(?: me)? (.+?)(?: (?:in|on|with) (?:ms |microsoft )?paint)?(?P<save>,? and save (?:it|that))?", c):
+    elif m := re.fullmatch(r"(?:(?:open|start|launch)(?: up)? (?:ms |microsoft )?paint (?:and|to) (?:then )?)?(?:draw|sketch)(?: me)? (.+?)(?: (?:in|on|with) (?:ms |microsoft )?paint)?(?P<save>,? and save (?:it|that))?", c):
         jarvis_events.emit("intent", name="hands")
         if _busy.acquire(blocking=False):
             try:

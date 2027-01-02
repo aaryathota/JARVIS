@@ -1,6 +1,12 @@
 import pytest
 
+import ai
 import intent_router as ir
+
+
+@pytest.fixture(autouse=True)
+def no_second_opinion(monkeypatch):
+    monkeypatch.setattr(ai, "_ask_claude", lambda *a, **k: None)      # the real Claude made these tests random
 
 
 def _fake(answer):

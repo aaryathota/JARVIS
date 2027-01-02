@@ -27,7 +27,7 @@ _ENV = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
 load_dotenv(_ENV)
 
 CLAUDE_MODEL = os.getenv("CLAUDE_MODEL", "").strip() or "claude-opus-5-6"
-QUICK_MODEL = os.getenv("CLAUDE_QUICK_MODEL", "").strip() or "claude-haiku-5-5"      # for easy things when Groq's limit is used up
+QUICK_MODEL = os.getenv("CLAUDE_QUICK_MODEL", "").strip() or "claude-sonnet-5-6"     # starts answering within a second: drawings, Word, Excel, and easy things when Groq's limit is used up
 GROQ_MODELS = ("openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b")       # each may be asked 100 times a day for free
 chosen = "auto"             # the robot's settings change this, through use()
 _resting = 0                # Claude isn't asked before this time: the plan's limit is used up
@@ -127,7 +127,7 @@ def _claude_command(model, effort):
     return [_claude_program(), "-p", "--safe-mode", "--tools", "", "--strict-mcp-config", "--disable-slash-commands",
             "--no-session-persistence", "--setting-sources", "", "--model", model, "--effort", effort,
             "--system-prompt", "You are the thinking part of JARVIS, a voice assistant. Answer from the message itself: you have no tools.",
-            "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
+            "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]
 
 
 def _claude_settings():
@@ -171,42 +171,95 @@ def _run_claude(question, big, quick, wait):
     return answer.stdout, answer.stderr
 
 
+def _outcome(printed, trouble=""):
+    """Claude's answer out of what Claude Code printed, or None and why in `problem`"""
+    global problem, _resting
+    result, limits = {}, {}
+    for line in printed.splitlines():
+        data = json.loads(line) if line.startswith("{") else {}
+        if data.get("type") == "result":
+            result = data
+        elif data.get("type") == "rate_limit_event":
+            limits = data.get("rate_limit_info") or {}
+    text = str(result.get("result") or "").strip()
+    if text and not result.get("is_error") and result.get("stop_reason") != "refusal":
+        problem = ""
+        return text
+    if result.get("api_error_status") == 429 or limits.get("status") == "rejected" or re.search(r"\blimit\b", text, re.I):
+        _resting = limits.get("resetsAt") or time.time() + 900
+        problem = f"your Claude plan's limit is used up until about {time.strftime('%I:%M %p', time.localtime(_resting)).lstrip('0')}"
+    elif result.get("api_error_status") == 401 or re.search(r"/login|logged in|api key", text, re.I):
+        problem = "Claude Code isn't signed in. Open it once and sign in"
+    elif result.get("stop_reason") == "refusal":
+        problem = "it declined that one"
+    else:
+        problem = "it had a problem"
+        print(f"[CLAUDE] {(text or trouble or 'no answer')[:200]}")
+    return None
+
+
+def _gave_up(before):
+    print(f"[CLAUDE] {problem}. Using Groq for this one.")
+    if problem != before:                              # say it once, not at every question
+        jarvis_events.emit("line", text=f"Claude didn't answer: {problem}. Groq is answering instead.")
+
+
+def _message(content):
+    return json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n"
+
+
 def _ask_claude(content, big=False, wait=0, quick=False):
     """Claude's answer as text, or None. `content` is text or a list of Claude content blocks.
     Runs Claude Code signed in as you, so it counts towards your Claude plan. It gets no tools, settings or files: it can only answer."""
-    global problem, _resting
-    before, result, limits = problem, {}, {}
+    global problem
+    before = problem
     try:
-        printed, trouble = _run_claude(json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n", big, quick, wait or (240 if big else 90))
-        for line in printed.splitlines():
-            data = json.loads(line) if line.startswith("{") else {}
-            if data.get("type") == "result":
-                result = data
-            elif data.get("type") == "rate_limit_event":
-                limits = data.get("rate_limit_info") or {}
-        text = str(result.get("result") or "").strip()
-        if text and not result.get("is_error") and result.get("stop_reason") != "refusal":
-            problem = ""
+        if text := _outcome(*_run_claude(_message(content), big, quick, wait or (240 if big else 90))):
             return text
-        if result.get("api_error_status") == 429 or limits.get("status") == "rejected" or re.search(r"\blimit\b", text, re.I):
-            _resting = limits.get("resetsAt") or time.time() + 900
-            problem = f"your Claude plan's limit is used up until about {time.strftime('%I:%M %p', time.localtime(_resting)).lstrip('0')}"
-        elif result.get("api_error_status") == 401 or re.search(r"/login|logged in|api key", text, re.I):
-            problem = "Claude Code isn't signed in. Open it once and sign in"
-        elif result.get("stop_reason") == "refusal":
-            problem = "it declined that one"
-        else:
-            problem = "it had a problem"
-            print(f"[CLAUDE] {(text or trouble or 'no answer')[:200]}")
     except subprocess.TimeoutExpired:
         problem = "it took too long"
     except (OSError, ValueError) as e:
         problem = "I couldn't start Claude Code"
         print(f"[CLAUDE] {type(e).__name__}: {str(e)[:200]}")
-    print(f"[CLAUDE] {problem}. Using Groq for this one.")
-    if problem != before:                              # say it once, not at every question
-        jarvis_events.emit("line", text=f"Claude didn't answer: {problem}. Groq is answering instead.")
+    _gave_up(before)
     return None
+
+
+def stream_claude(prompt, wait=120):
+    """Ask the waiting Claude now; its answer comes piece by piece, while it is still writing the rest"""
+    global problem
+    before = problem
+    with _waiting_lock:
+        process = _waiting.pop() if _waiting else None
+    try:
+        if not process or process.poll() is not None:
+            process = subprocess.Popen(_claude_command(QUICK_MODEL, "low"), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **_claude_settings())
+        process.stdin.write(_message(prompt))
+        process.stdin.close()
+    except OSError as e:
+        problem = "I couldn't start Claude Code"
+        print(f"[CLAUDE] {type(e).__name__}: {str(e)[:200]}")
+        _gave_up(before)
+        return iter(())
+
+    def pieces():
+        late, printed = threading.Timer(wait, process.kill), []
+        late.daemon = True
+        late.start()
+        try:
+            for line in process.stdout:
+                event = json.loads(line).get("event", {}) if line.startswith('{"type":"stream_event"') else None
+                if event is None:
+                    printed.append(line)
+                elif event.get("delta", {}).get("type") == "text_delta":
+                    yield event["delta"]["text"]
+            if not _outcome("".join(printed)):
+                _gave_up(before)
+        finally:                                      # also when you said stop in the middle
+            late.cancel()
+            process.kill()
+            keep_claude_ready()
+    return pieces()
 
 
 def _ask_groq(content, max_tokens, model=GROQ_MODELS[0]):
