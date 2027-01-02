@@ -19,7 +19,7 @@ python -m venv .venv
 copy .env.example .env
 ```
 
-Everything he uses then sits in this folder: about 1 GB of packages in `.venv`, and his ears and voice (800 MB) in `voices`. Without a `.venv` folder
+Everything he uses then sits in this folder: about 1.6 GB of packages in `.venv`, and his ears and voice (800 MB) in `voices`. Without a `.venv` folder
 he uses the packages of your normal Python. Neither folder is in git, and a moved `.venv` has to be made again.
 
 Run `install_hotkey.bat` once to add JARVIS to the Start Menu and desktop, then press **Ctrl+Alt+J** or double-click the icon. You can also
