@@ -368,21 +368,32 @@ def _whatsapp(job, path, say):
         box = hands._wait(writing, 5, .15)
         if not box:
             raise hands.LetGo(f"I couldn't open the chat with {chosen}, so I sent nothing.")
+        if _send_button(window):
+            raise hands.LetGo(f"There is already something unsent in the chat with {chosen}. Send or clear that first, so it doesn't go along.")
         mouse.click((box[2] + box[4]) // 2, (box[3] + box[5]) // 2, .12, .1)
         front()
         if path:
             _clip_file(path)
             pc.keys("ctrl+v")
-            if not hands._wait(lambda: _send_button(window) and not writing(), 12, .2):
+            if not hands._wait(lambda: _send_button(window) and sum(x[1] == "Remove attachment" for x in set(_read(window))) == 1, 12, .2):
                 raise hands.LetGo("WhatsApp didn't take the file, so I sent nothing.")
         if job["text"]:
             hands._write(job["text"].replace("\n", " "), window, .01)
-        button = hands._wait(lambda: _send_button(window), 5, .15)
-        if not button:
-            raise hands.LetGo("I couldn't find the send button. It's ready in WhatsApp, you only have to press send.")
-        front()
-        mouse.click(*button, .15, .2)
-        gone = hands._wait(lambda: not _send_button(window), 10, .2)
+        gone = False
+        for _ in range(2):                            # a click while the preview still slides in is ignored: once more if it is still there
+            places = []
+
+            def still():
+                places.append(_send_button(window))
+                return len(places) > 2 and places[-1] == places[-2] == places[-3] and places[-1]
+            button = hands._wait(still, 5, .2)
+            if not button:
+                raise hands.LetGo("I couldn't find the send button. It's ready in WhatsApp, you only have to press send.")
+            front()
+            mouse.click(*button, .15, .2)
+            gone = hands._wait(lambda: not _send_button(window), 5, .2)
+            if gone:
+                break
     say(f"Sent to {chosen}." if gone else "I pressed send, but WhatsApp still shows it. Please have a look.")
 
 

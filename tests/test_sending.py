@@ -133,6 +133,7 @@ def test_chats_that_only_mention_the_name_are_not_people():
 
 class WhatsApp:
     """The window, as far as he looks at it"""
+    deaf = 1
 
     def __init__(self, monkeypatch, wrong_chat=False):
         self.open, self.ready, self.sent, self.typed, self.wrong = "", False, [], "", wrong_chat
@@ -150,7 +151,9 @@ class WhatsApp:
         return 0, 0
 
     def click(self, x, y, *a):
-        if x == 999:
+        if x == 999 and self.deaf:                                         # still sliding in
+            self.deaf -= 1
+        elif x == 999:
             self.sent.append((self.open, self.ready))
             self.ready = False
         elif 300 < y < 1000:
@@ -158,7 +161,9 @@ class WhatsApp:
 
     def read(self, window):
         seen = [(sending._BOX, "", 166, 142, 465, 168), *_list("Nina (You)", "Nina Shah", "Messages", "Papa")]
-        if self.open and self.ready is not True:
+        if self.ready is True:                                             # the preview lies over the chat, whose box stays there
+            seen.append((sending._BUTTON, "Remove attachment", 1163, 1048, 1194, 1079))
+        if self.open:
             seen.append((sending._BOX, f"Type a message to {self.open.replace(' (You)', '')}", 684, 1078, 1842, 1107))
         return seen + ([(sending._BUTTON, "Send", 990, 1000, 1008, 1100)] if self.ready else [])
 
@@ -182,7 +187,11 @@ def test_whatsapp_sends_nothing_without_yes_or_in_the_wrong_chat(home, monkeypat
     answers(monkeypatch, "no", "no", "stop")
     sending.handle("message nina saying hello", said.append)
     assert not app.sent and not app.open
-    app.wrong = True
+    app.ready = "a draft"
+    answers(monkeypatch, "yes")
+    sending.handle("message nina saying hello", said.append)
+    assert not app.sent and "already something unsent" in said[-1]
+    app.ready, app.wrong = False, True
     monkeypatch.setattr(hands, "_wait", lambda ready, *a: next((r for r in (ready() for _ in range(3)) if r), None))
     answers(monkeypatch, "yes")
     sending.handle("message nina saying hello", said.append)
