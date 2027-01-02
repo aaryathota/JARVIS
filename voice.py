@@ -279,6 +279,10 @@ def for_him(text):
         return True                                   # the very words he just offered: "Say play the first one to watch it"
     if len(words) < 30 and began - jarvis_events.editing < 90 and _about_what_is_open(re.sub(r"^(?:(?:now|and|then|ok|okay|also|please|no) )+", "", " ".join(words))):
         return True                                   # the next change to what you're working on together
+    if len(words) > 1:
+        import learned
+        if learned.find(text):                        # a phrase you taught him: "I wanna chill"
+            return True
     if len(words) < 13 and clear_order(text) and began - max(attended, called, jarvis_events.editing + 45) < 45:
         return True
     return began - max(attended, called) < (FOLLOW_UP * 2 if by_you else FOLLOW_UP) and not _MANNERS.fullmatch(" ".join(words))

@@ -62,7 +62,7 @@ INTENTS = {
     "restaurant": "Find places to eat. target = cuisine ('' if none).",
     "directions": "Directions or navigation. target = destination.",
     "maps": "Open Google Earth / satellite maps.",
-    "project_starter": "Start a new coding project. target = project name.",
+    "project_starter": "Build a new program, app or coding project. target = its name; if none was said, a fitting one of two or three words.",
     "website_builder": "Build a website or web app.",
     "developer": "Developer tools: debug, format or explain code, git, API tests.",
     "aiml": "Sentiment analysis, translation, spam check, image recognition (what is in this picture / on my screen).",
@@ -220,7 +220,8 @@ Other rules:
   - Words like "close", "stop", "bye" inside another request do NOT mean stop_system.
   - "thank you", "thanks", "good morning" etc. are "chat" with open_browser false.
   - website_builder, project_starter and developer are ONLY for a clear order to build, make or start one now. Talking about a website,
-    asking about one, or opening one that exists is NOT that order: use "chat" or "open_website".
+    asking about one, or opening one that exists is NOT that order: use "chat" or "open_website". But when one was talked over in JUST SAID, "yes, build it",
+    "pick one and start building" and "now create it" ARE the order: "project_starter" (or "website_builder"), with that project as the target. Later wishes for it are "chat" until they say to build.
   - The command comes from speech recognition, so a word can be a wrong one that sounds alike. If it makes no sense, take what they most likely said:
     "important meals I need to tend to" = emails -> "check_email".
   - Any question about the user's mail (important, from whom, about what) is "check_email".

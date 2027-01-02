@@ -26,6 +26,7 @@ from actions import *
 import checker
 import deep_research
 import agent
+import builder
 import hands
 import inbox
 import long_memory
@@ -284,9 +285,15 @@ _BUILD = re.compile(r"^(?:(?:hey|ok|okay|jarvis|please|now|so|and|can you|could 
                     r"(?:build|create|make|generate|design|develop|code|set ?up|start|(?:a|an|some) (?:new )?(?:\w+ )?(?:website|web ?app|site|web ?page|landing page|project)\b)")
 
 
+# the order after talking it over: "pick one for me and start building", "yes, can you build it"
+_BUILD_IT = re.compile(r"\b(?:start|begin|go ahead and|go ahead with|get) (?:building|making|creating|coding)\b|\b(?:build|create|code|develop) (?:it|this|that|one|the (?:project|app|website|thing))\b")
+_NO_ORDER = re.compile(r"\b(?:how|what|why|when|if|who|did|does|should|dont|do not|not|never|before|after|stop|i|we|they) (?:\w+ ){0,3}?(?:start|begin|build|create|code|develop|go|get)\b")
+
+
 def asks_to_build(command):
     """A clear order to make something, not a question or a word about something that exists"""
-    return bool(_BUILD.match(re.sub(r"[^\w, ]", "", command.lower()).strip()))
+    said = re.sub(r"[^\w, ]", "", command.lower()).strip()
+    return bool(_BUILD.match(said) or _BUILD_IT.search(said) and not _NO_ORDER.search(said))
 
 
 def site_name(command):
@@ -630,6 +637,8 @@ def execute(command):
         return
     if name := learned.find(command):
         learned.run(name, speak_and_ui)
+        return
+    if builder.handle(original_command, speak_and_ui):           # before apps: "open Smart Search" is the project he built
         return
     if name := workflow_manager.find(command):
         jarvis_events.emit("intent", name="workflow")
@@ -1435,38 +1444,11 @@ def execute(command):
             speak("Could not open Google Earth")
         return
 
-    # -----------------------
-    # 🚀 PROJECT STARTER - Open development tools
-    # -----------------------
-    if intent == "project_starter":
-        try:
-            print(f"[PROJECT] Starting project environment...")
-            project_name = target if target else "New Project"
-            
-            # Open all essential tools for project development
-            tools = {
-                "Claude AI": "https://claude.ai",
-                "ChatGPT": "https://chatgpt.com",
-                "YouTube": "https://youtube.com",
-                "Canva": "https://canva.com"
-            }
-            
-            speak(f"Starting project environment. Opening development tools.")
-            print(f"[PROJECT] Opening tools for: {project_name}")
-            
-            for tool_name, url in tools.items():
-                try:
-                    print(f"[PROJECT] Opening {tool_name}...")
-                    webbrowser.open(url)
-                    time.sleep(1)  # Slight delay between opening tabs
-                except Exception as e:
-                    print(f"[PROJECT ERROR] Could not open {tool_name}: {e}")
-            
-            speak(f"Project environment ready. Claude, ChatGPT, YouTube and Canva are now open. Have fun creating!")
-            print(f"[PROJECT] ✅ All tools opened successfully")
-        except Exception as e:
-            print(f"[PROJECT ERROR] {e}")
-            speak("Could not start project environment")
+    # 🏗️ PROJECTS AND WEBSITES: Claude builds them; without Claude a website still gets the starting page below
+    if intent == "project_starter" or intent == "website_builder" and not agent.no_claude("To build that"):
+        name = re.search(r"\b(?:called|named)\s+((?:\w+\s*){1,4}?)(?=\s*(?:$|[,.]|\b(?:in|on|for|that|which|using|with|to|and|where|it)\b))", original_command, re.I)
+        name = name[1] if name else target if intent == "project_starter" and target and len(target) <= 40 else re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", site_name(command)) if intent == "website_builder" else ""
+        builder.build(original_command, speak_and_ui, name)
         return
 
     # ---------

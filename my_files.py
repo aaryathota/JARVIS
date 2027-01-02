@@ -132,7 +132,7 @@ def handle(c, say):
             os.remove(DB)
         say("Done. I've forgotten what was in your files. The files themselves are untouched.")
         return True
-    if re.search(rf"\b(?:in|from|according to|based on|search|ask|check|look (?:in|through)|what (?:do|does|did|is in)|using) (?:any of |all )?{_MINE}\b", low) and not re.match(r"(?:open|delete|remove|move|copy|find|send)\b", low):
+    if re.search(rf"\b(?:in|from|according to|based on|search|ask|check|look (?:in|through)|what (?:do|does|did|is in)|using) (?:any of |all )?{_MINE}\b", low) and not re.match(r"(?:open|delete|remove|move|copy|find|send|start|build|create|make|write|save|put|add)\b", low):
         jarvis_events.emit("intent", name="reading")
         if not known():
             say("I haven't read your files yet. Say learn my files, and I'll read your documents. They stay on this PC.")

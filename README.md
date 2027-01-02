@@ -122,9 +122,16 @@ npm install --prefix tools/browser --ignore-scripts @playwright/mcp@0.0.88
 set UV_TOOL_DIR=tools\windows&& set UV_TOOL_BIN_DIR=tools\windows\bin&& uv tool install windows-mcp==0.9.1
 ```
 
+### Projects he builds
+
+"Start a project called Smart Search in my downloads folder that searches inside PDFs", or talk it over and then say "pick one and start building".
+Claude writes the whole program or website in a folder of its own; it can't read, change or run anything else. Then he asks once, and after your typed yes he installs
+what it needs into that folder, tests it, has mistakes fixed and opens it. Later: "run my project", "stop my project", "add a dark mode to the project". It needs Claude, and
+the program then runs with your rights like any other, without JARVIS's keys and passwords.
+
 ### Skills you teach him
 
-- "When I say movie night, open Netflix and set the volume to 40", or "learn a skill called weekly report" and then the steps one by one
+- "When I say movie night open Netflix and set the volume to 40", or only "when I say movie night" and he asks for the steps, or "learn a skill called weekly report" and then the steps one by one
 - "Watch me and learn", do it yourself, then "Jarvis, I'm done". He notes windows and the names of what you click, never what you type, and nothing in private windows
 - After a whole job: "save that as laptop hunt". Then just say the name. "What skills do you have", "forget the skill movie night"
 

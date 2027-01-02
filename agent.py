@@ -365,11 +365,18 @@ def _may(rules, tool, given):
     return {"behavior": "deny", "message": why}
 
 
+def no_claude(what):
+    """Why Claude can't do this now, as a sentence, or ''"""
+    if ai.chosen == "groq":
+        return f"{what} I need Claude, and you switched me to Groq. Say switch to auto."
+    return "" if ai._claude_program() and time.time() >= ai._resting else f"{what} I need Claude, and {ai.problem or 'Claude Code is not installed'}."
+
+
 def run(job, say, how=""):
     """Do the whole job. how: the steps of a skill you taught him"""
     jarvis_events.emit("intent", name="hands")
-    if not ai._claude_program() or ai.chosen == "groq" or time.time() < ai._resting:
-        say("For a whole job I need Claude, and " + ("you switched me to Groq. Say switch to auto." if ai.chosen == "groq" else ai.problem or "Claude Code isn't installed") + ("" if ai.chosen == "groq" else "."))
+    if why := no_claude("For a whole job"):
+        say(why)
         return False
     if not _one.acquire(blocking=False):
         say("I'm still on another job. Say stop, or wait until it's done.")
